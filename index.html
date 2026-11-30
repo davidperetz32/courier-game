@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="he" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>שליח החנקן</title>
+<title>Nitrogen Courier</title>
 <meta name="theme-color" content="#f5e4c3">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="שליח החנקן">
+<meta name="apple-mobile-web-app-title" content="N2 Courier">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
@@ -43,19 +43,56 @@
   #gauge { display: flex; align-items: center; gap: 8px; background: rgba(15, 42, 74, 0.72); border-radius: 999px; padding: 6px 12px; }
   #gauge .label { color: #fff; font-size: 14px; font-weight: 800; }
   #gauge .track { flex: 1; height: 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.22); overflow: hidden; }
-  #gauge-fill { width: 100%; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #a5f3fc, #22d3ee); transform-origin: right center; will-change: transform; }
+  #gauge-fill { width: 100%; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #a5f3fc, #22d3ee); transform-origin: left center; will-change: transform; }
   #gauge.low #gauge-fill { background: #ef4444; }
   #gauge.low { animation: pulse 0.5s infinite alternate; }
   @keyframes pulse { from { background: rgba(15, 42, 74, 0.72); } to { background: rgba(153, 27, 27, 0.85); } }
 
+  /* the never-empty tank changes the nitrogen gauge itself */
+  #gauge .inf-mark { display: none; color: #86efac; font-size: 20px; font-weight: 800; line-height: 12px; }
+  #gauge.inf { box-shadow: 0 0 0 2px #3ddc74, 0 0 14px rgba(61, 220, 116, 0.7); }
+  #gauge.inf #gauge-fill { background: linear-gradient(90deg, #bbf7d0, #3ddc74, #bbf7d0); background-size: 200% 100%; animation: flow 1.1s linear infinite; }
+  #gauge.inf .inf-mark { display: block; }
+  @keyframes flow { from { background-position: 0 0; } to { background-position: 200% 0; } }
+
+  /* active power-ups: one row of chips under the gauge. One power = full chip, several = compact chips (icon and seconds) */
+  #powers { display: flex; flex-wrap: nowrap; justify-content: flex-start; align-items: center; gap: 6px; height: 54px; }
+  .chip { --c: #ff4d42; --p: 100; display: none; align-items: center; gap: 9px; flex: none; background: rgba(15, 42, 74, 0.78); color: #fff; border-radius: 999px;
+    padding: 5px 14px 5px 6px; box-shadow: 0 0 0 2px var(--c), 0 0 14px var(--c); transform-origin: left center; }
+  .chip.on { display: flex; animation: chip-in 0.22s cubic-bezier(0.3, 1.6, 0.5, 1); }
+  .chip.on.ending { animation: chip-blink 0.36s infinite alternate; }
+  @keyframes chip-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
+  @keyframes chip-blink { from { opacity: 1; } to { opacity: 0.45; } }
+  .chip .ring { position: relative; width: 44px; height: 44px; border-radius: 50%; flex: none; background: conic-gradient(#fff calc(var(--p) * 1%), rgba(255, 255, 255, 0.2) 0); }
+  .chip .disc { position: absolute; inset: 4px; border-radius: 50%; background: var(--c); display: flex; align-items: center; justify-content: center; color: var(--c);
+    box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18); }
+  .chip svg { width: 24px; height: 24px; display: block; }
+  .chip .txt { display: flex; flex-direction: column; gap: 1px; line-height: 1.1; white-space: nowrap; }
+  .chip .name { font-size: 16px; font-weight: 800; }
+  .chip .sub { font-size: 12px; font-weight: 700; color: rgba(255, 255, 255, 0.8); }
+  .chip .sec { font-size: 22px; font-weight: 800; min-width: 26px; text-align: center; direction: ltr; font-variant-numeric: tabular-nums; }
+  #powers.multi .chip { gap: 5px; padding: 4px 9px 4px 4px; }
+  #powers.multi .txt { display: none; }
+  #powers.multi .ring { width: 38px; height: 38px; }
+  #powers.multi svg { width: 20px; height: 20px; }
+  #powers.multi .sec { font-size: 18px; min-width: 20px; }
+  @media (max-width: 350px) {
+    #powers.multi { gap: 4px; }
+    #powers.multi .chip { padding: 3px 6px 3px 3px; gap: 3px; }
+    #powers.multi .ring { width: 32px; height: 32px; }
+    #powers.multi .sec { font-size: 16px; min-width: 17px; }
+  }
+
+  /* the toast sits under the chip row, so the two never cover each other */
   #toast {
-    position: absolute; top: calc(env(safe-area-inset-top, 0px) + 112px); left: 50%;
+    position: absolute; top: calc(env(safe-area-inset-top, 0px) + 156px); left: 50%;
     transform: translate(-50%, -8px); opacity: 0; pointer-events: none; white-space: nowrap;
     background: rgba(255, 255, 255, 0.92); color: #0f2a4a; font-weight: 800; font-size: 20px;
     padding: 8px 20px; border-radius: 999px; transition: opacity 0.25s, transform 0.25s;
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
   #toast.fill { background: #22d3ee; color: #083344; }
+  #toast.pw { color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
 
   .overlay {
     position: absolute; inset: 0; display: flex; flex-direction: column;
@@ -95,32 +132,33 @@
 
   <div id="hud" class="hidden">
     <div class="hud-row">
-      <div class="pill" id="hud-dist">0 מ׳</div>
+      <div class="pill" id="hud-dist">0 m</div>
       <div class="pill"><span class="coin-dot"></span><span id="hud-coins">0</span></div>
     </div>
-    <div id="gauge"><span class="label">חנקן</span><div class="track"><div id="gauge-fill"></div></div></div>
+    <div id="gauge"><span class="label">Nitrogen</span><span class="inf-mark">∞</span><div class="track"><div id="gauge-fill"></div></div></div>
+    <div id="powers"></div>
   </div>
   <div id="toast"></div>
 
   <div id="start" class="overlay">
     <div class="card">
-      <h1>שליח החנקן</h1>
-      <p>רצים בשדה התעופה עם מכל חנקן. ממלאים אותו בתחנות הזוהרות לפני שהוא מתרוקן.</p>
-      <p class="hint">החלקה לצדדים: החלפת מסלול<br>החלקה למעלה: קפיצה<br>החלקה למטה: גלישה מתחת</p>
+      <h1>Nitrogen Courier</h1>
+      <p>Dash through the airport with a tank of liquid nitrogen. Top it up at the glowing stations before it runs dry.</p>
+      <p class="hint">Swipe left or right: change lanes<br>Swipe up: jump<br>Swipe down: slide under</p>
       <div class="best" id="start-best"></div>
       <div id="err" style="display:none;direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.35;color:#b91c1c;background:#fee2e2;border-radius:10px;padding:8px 10px;width:100%"></div>
-      <button id="btn-start" type="button">התחל</button>
+      <button id="btn-start" type="button">Start</button>
     </div>
   </div>
 
   <div id="over" class="overlay hidden">
     <div class="card">
-      <h2 id="over-title">נגמר החנקן</h2>
-      <div class="big" id="over-score">0 מ׳</div>
+      <h2 id="over-title">Out of nitrogen</h2>
+      <div class="big" id="over-score">0 m</div>
       <div class="coins" id="over-coins"></div>
-      <div class="record hidden" id="over-record">שיא חדש!</div>
+      <div class="record hidden" id="over-record">New record!</div>
       <div class="best" id="over-best"></div>
-      <button id="btn-again" type="button">שחק שוב</button>
+      <button id="btn-again" type="button">Play again</button>
     </div>
   </div>
 </div>
@@ -168,10 +206,10 @@
   document.addEventListener('DOMContentLoaded', function () {
     try {
       var last = sessionStorage.getItem('lasterr');
-      if (last) show('ניסיון תיקון אוטומטי אחרי שגיאה: ' + last);
+      if (last) show('Tried an automatic fix after an error: ' + last);
     } catch (x) { /* ignore */ }
     document.getElementById('btn-start').addEventListener('click', function () {
-      if (!window.__ready) show('המשחק עדיין לא נטען');
+      if (!window.__ready) show('Still loading, one moment');
     });
   });
 })();

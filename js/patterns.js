@@ -7,7 +7,9 @@
 //   2. walking passengers never enter the safe lane of their row
 //   3. refill stations sit in the safe lane, and the time between them is shorter than a full tank
 //   4. two rows that both need an action on the safe lane are far enough apart to do both
-import { difficulty, speedAt, tankSeconds, lerp, PLAYER } from './config.js';
+//   5. a power-up pickup sits in an empty safe lane (no obstacle, no station, no coins on top of it),
+//      and pickups are at least POWER.gapMin metres apart
+import { difficulty, speedAt, tankSeconds, lerp, PLAYER, POWER } from './config.js';
 
 // kind: block = must change lane, low = jump over, high = slide under
 export const OB = {
@@ -40,8 +42,10 @@ export function switchWindow(gap, v) {
   return (gap - 2 * MAX_HL - 2 * PLAYER.hd) / v;
 }
 
-export function createGenerator(rng = Math.random, startS = 30) {
-  const st = { s: startS, safe: 1, prevAction: false, forceShift: false, tStation: 0, nextStation: 8, index: 0 };
+// powerRng: a separate random stream for the power-ups, so they never change the obstacle layout of a seed.
+export function createGenerator(rng = Math.random, startS = 30, powerRng = Math.random) {
+  const st = { s: startS, safe: 1, prevAction: false, forceShift: false, tStation: 0, nextStation: 8, index: 0,
+    nextPower: startS - 30 + POWER.first, lastPower: -1 };
 
   function next() {
     const d = difficulty(st.s);
@@ -57,7 +61,7 @@ export function createGenerator(rng = Math.random, startS = 30) {
     let maxShift = 2;
     while (maxShift > 0 && win < maxShift * SHIFT_TIME + REACT_TIME) maxShift--;
 
-    const row = { index: st.index, s, gap, gapT: realT, safe: st.safe, safeKind: 'none', combo: false, cells: [null, null, null], walk: null, station: false, coins: [] };
+    const row = { index: st.index, s, gap, gapT: realT, safe: st.safe, safeKind: 'none', combo: false, cells: [null, null, null], walk: null, station: false, power: -1, powerS: 0, coins: [] };
     let forceShift = false;
 
     // refill station due?
@@ -124,6 +128,19 @@ export function createGenerator(rng = Math.random, startS = 30) {
       }
     }
 
+    // power-up pickup (row.power = type 0..3, at row.powerS in the safe lane): on the first row past the due
+    // distance whose safe lane is empty; if none comes up soon, halfway to the row, where every lane is empty
+    const free = row.safeKind === 'none' && !row.station;
+    if (s >= st.nextPower && (free || s >= st.nextPower + POWER.late)) {
+      let type = Math.floor(powerRng() * 4) % 4;
+      if (type === st.lastPower) type = (type + 1 + Math.floor(powerRng() * 3) % 3) % 4;      // not the same one twice in a row
+      row.power = type;
+      row.powerS = free ? s : s - gap / 2;
+      st.lastPower = type;
+      st.nextPower = s + POWER.gapMin + powerRng() * (POWER.gapMax - POWER.gapMin);
+      row.coins = row.coins.filter((c) => Math.abs(c.s - row.powerS) >= POWER.coinClear);
+    }
+
     st.s = s;
     st.safe = row.safe;
     st.prevAction = row.safeKind !== 'none';
@@ -142,6 +159,11 @@ export function checkRow(row, prev) {
   if (cell) {
     if (cell === 'walk' || OB[cell].kind === 'block') bad.push('safe lane blocked');
     if (row.station) bad.push('station on an obstacle');
+  }
+  if (row.power >= 0) {
+    if (row.powerS === row.s ? (cell || row.station) : (row.powerS > row.s - MAX_HL - 1.2 || (prev && row.powerS < prev.s + MAX_HL + 1.2))) bad.push('power-up not on a free spot');
+    if (row.power > 3) bad.push('unknown power-up');
+    for (const c of row.coins) if (Math.abs(c.s - row.powerS) < POWER.coinClear - 1e-9) bad.push('coin inside a power-up');
   }
   if (row.walk && (row.walk.a === row.safe || row.walk.b === row.safe)) bad.push('passenger in safe lane');
   if (prev) {

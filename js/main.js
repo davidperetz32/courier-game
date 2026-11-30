@@ -1,11 +1,12 @@
 // Game glue: state, rules, collisions, camera, HUD and the main loop.
-import { LANES, PLAYER, SPEED_MIN, SPEED_MAX, speedAt, tankSeconds, zoneIndexAt, mulberry32, lerp } from './config.js';
+import { LANES, PLAYER, POWER, SPEED_MIN, SPEED_MAX, speedAt, tankSeconds, zoneIndexAt, mulberry32, lerp } from './config.js';
 import { createGenerator } from './patterns.js';
 import { createGfx } from './v2/gfx.js';
 import { createWorld } from './v2/world.js';
 import { createEntities, createCrowd as createSimpleCrowd } from './v2/entities.js';
 import { createCrowd } from './v2/crowd.js';
 import { createFx } from './v2/fx.js';
+import { createPowers, POWERS } from './v2/powers.js';
 import { createCourier } from './courier.js';
 import { createInput } from './input.js';
 
@@ -28,6 +29,7 @@ const courier = createCourier();
 window.__cs = 'loading';                              // which courier is shown: loading | model | placeholder (visible with ?fps=1)
 courier.ready.then((s) => { window.__cs = s; });
 scene.add(courier.root);
+const powers = createPowers(gfx, courier);
 
 let baseFov = 70;
 function resize() {
@@ -45,8 +47,15 @@ const g = {
   lane: 1, prevLane: 1, px: 0, py: 0, vy: 0, air: false, slideT: 0, slideQueued: false,
   nitro: 100, coins: 0, best: store.get(BEST_KEY),
   stumbleT: 0, shake: 0, camX: 0, dieT: 0, cause: '', zone: 0, lean: 0, fovKick: 0, speedK: 0,
+  grav: PLAYER.gravity, giant: false,      // the jump in progress: its gravity, and whether it is a giant jump
+  safeT: 0,                                // nothing can hit the courier until this time (after a shield hit or a giant landing)
   autopilot: false, seed: 0
 };
+// power-ups: seconds left for each type (0 magnet, 1 shield, 2 never-empty tank, 3 giant jump). The shield holds 1 until it is used.
+const pw = { t: [0, 0, 0, 0], on: [0, 0, 0, 0], picks: 0 };
+const fxState = { px: 0, py: 0, vy: 0, air: false, speed: 0, on: pw.on };
+const SHIELD_COL = [1.2, 2.2, 5], JUMP_COL = [4.2, 1.2, 4.8], MAGNET_COL = [5, 2.4, 1.2];
+const powerSeed = (seed) => mulberry32((seed ^ 0x51ed270b) >>> 0);
 const pose = { speed: 0, y: 0, air: false, slide: 0, lean: 0, dead: 0, nitro: 1, stumble: 0 };
 let gen = null;
 let rows = [];
@@ -55,36 +64,71 @@ let rows = [];
 const hud = $('hud'), hudDist = $('hud-dist'), hudCoins = $('hud-coins'), gaugeFill = $('gauge-fill'), gauge = $('gauge'), toast = $('toast');
 let shownDist = -1, shownCoins = -1, shownNitro = -1, toastT = 0, lowShown = false;
 
-function showToast(text, cls) {
+function showToast(text, cls, color) {
   toast.textContent = text;
   toast.className = 'show' + (cls ? ' ' + cls : '');
+  toast.style.background = color || '';
   toastT = 1.9;
+}
+// one chip per power, shown while it is active (a full chip when it is the only one, compact when there are several)
+const chipBox = $('powers');
+const chips = POWERS.map((p) => {
+  const el = document.createElement('div');
+  el.className = 'chip';
+  el.style.setProperty('--c', p.css);
+  el.innerHTML = `<div class="ring"><div class="disc">${p.icon}</div></div><div class="txt"><span class="name">${p.name}</span><span class="sub">${p.sub}</span></div><span class="sec"></span>`;
+  chipBox.appendChild(el);
+  return { el, sec: el.querySelector('.sec'), on: false, pct: -1, text: '', ending: false };
+});
+let shownMulti = false, shownInf = false;
+function updateChips() {
+  let count = 0;
+  for (let i = 0; i < 4; i++) {
+    const c = chips[i], left = pw.t[i], on = left > 0;
+    if (on !== c.on) { c.on = on; c.el.classList.toggle('on', on); }
+    if (!on) continue;
+    count++;
+    const T = POWER.time[i];
+    const pct = T ? Math.ceil(left / T * 50) * 2 : 100, text = T ? String(Math.ceil(left)) : '×1';
+    if (pct !== c.pct) { c.pct = pct; c.el.style.setProperty('--p', pct); }
+    if (text !== c.text) { c.text = text; c.sec.textContent = text; }
+    const ending = T > 0 && left < 1.8;
+    if (ending !== c.ending) { c.ending = ending; c.el.classList.toggle('ending', ending); }
+  }
+  const multi = count > 1;
+  if (multi !== shownMulti) { shownMulti = multi; chipBox.classList.toggle('multi', multi); }
+  const inf = pw.t[2] > 0;
+  if (inf !== shownInf) { shownInf = inf; gauge.classList.toggle('inf', inf); }
 }
 function updateHud(dt) {
   const d = Math.floor(g.dist);
-  if (d !== shownDist) { shownDist = d; hudDist.textContent = d + ' מ׳'; }
+  if (d !== shownDist) { shownDist = d; hudDist.textContent = d + ' m'; }
   if (g.coins !== shownCoins) { shownCoins = g.coins; hudCoins.textContent = g.coins; }
   const n = Math.max(0, Math.round(g.nitro));
   if (n !== shownNitro) {
     shownNitro = n;
     gaugeFill.style.transform = `scaleX(${n / 100})`;
-    const low = n < 28;
-    if (low !== lowShown) { lowShown = low; gauge.classList.toggle('low', low); }
   }
+  updateChips();
+  const low = n < 28 && !shownInf;
+  if (low !== lowShown) { lowShown = low; gauge.classList.toggle('low', low); }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.className = ''; }
 }
 
 // ---------- game flow ----------
 function startGame(seed) {
   g.seed = seed || (Math.random() * 1e9) | 0;
-  gen = createGenerator(mulberry32(g.seed));
+  gen = createGenerator(mulberry32(g.seed), 30, powerSeed(g.seed));
   rows = [];
   ents.clear();
+  powers.clear();
+  pw.t[0] = pw.t[1] = pw.t[2] = pw.t[3] = 0; pw.picks = 0;
   world.reset(0);
   courier.reset();
   Object.assign(g, {
     state: 'playing', dist: 0, speedMul: 1, lane: 1, prevLane: 1, px: 0, py: 0, vy: 0, air: false,
-    slideT: 0, slideQueued: false, nitro: 100, coins: 0, stumbleT: 0, shake: 0, camX: 0, dieT: 0, cause: '', zone: 0, lean: 0
+    slideT: 0, slideQueued: false, nitro: 100, coins: 0, stumbleT: 0, shake: 0, camX: 0, dieT: 0, cause: '', zone: 0, lean: 0,
+    grav: PLAYER.gravity, giant: false, safeT: 0
   });
   shownDist = shownCoins = shownNitro = -1;
   $('start').classList.add('hidden');
@@ -96,6 +140,7 @@ function startGame(seed) {
 function die(cause) {
   if (g.state !== 'playing') return;
   g.state = 'dying'; g.cause = cause; g.dieT = 0;
+  pw.t[0] = pw.t[1] = pw.t[2] = pw.t[3] = 0;          // every power ends with the run
   if (cause === 'crash') g.shake = 0.6;
 }
 
@@ -105,11 +150,11 @@ function showOver() {
   const record = d > g.best;
   if (record) { g.best = d; store.set(BEST_KEY, d); }
   store.set(COINS_KEY, store.get(COINS_KEY) + g.coins);
-  $('over-title').textContent = g.cause === 'empty' ? 'נגמר החנקן' : 'התנגשות';
-  $('over-score').textContent = d + ' מ׳';
-  $('over-coins').textContent = 'מטבעות: ' + g.coins;
+  $('over-title').textContent = g.cause === 'empty' ? 'Out of nitrogen' : 'Crash!';
+  $('over-score').textContent = d + ' m';
+  $('over-coins').textContent = 'Coins: ' + g.coins;
   $('over-record').classList.toggle('hidden', !record);
-  $('over-best').textContent = 'שיא: ' + g.best + ' מ׳';
+  $('over-best').textContent = 'Best: ' + g.best + ' m';
   hud.classList.add('hidden');
   $('over').classList.remove('hidden');
 }
@@ -122,14 +167,27 @@ function act(a) {
     if (to < 0 || to > 2) { g.lean = a === 'left' ? -0.6 : 0.6; return; }
     g.prevLane = g.lane; g.lane = to;
   } else if (a === 'up') {
-    if (!g.air) { g.air = true; g.vy = PLAYER.jumpV; g.slideT = 0; g.slideQueued = false; }
+    if (!g.air) {
+      // the kind of jump is fixed at take-off, so a giant jump that outlasts its power still lands the same way
+      g.giant = pw.t[3] > 0;
+      g.air = true; g.vy = g.giant ? POWER.jumpV : PLAYER.jumpV; g.grav = g.giant ? POWER.jumpG : PLAYER.gravity;
+      g.slideT = 0; g.slideQueued = false;
+      if (g.giant) { powers.ring(0, g.px); fx.burst(g.px, 0.15, g.dist, 14, JUMP_COL); }
+    }
   } else if (a === 'down') {
     if (g.air) { g.vy = -22; g.slideQueued = true; } else g.slideT = PLAYER.slideTime;
   }
 }
 
+function givePower(type, x, s) {
+  pw.t[type] = POWER.time[type] || 1;                  // picking up an active power starts its time again
+  powers.picked(type);
+  fx.burst(x, 1.2, s, 26, powers.burstCol[type]);
+  showToast(POWERS[type].name + '!', 'pw', POWERS[type].css);
+}
+
 function stumble(bounce) {
-  g.nitro -= 10;
+  if (!(pw.t[2] > 0)) g.nitro -= 10;                   // the never-empty tank does not spill either
   g.speedMul = 0.62;
   g.stumbleT = 0.5;
   g.shake = 0.3;
@@ -147,6 +205,7 @@ function spawnRow(r) {
     ents.spawnObstacle('passenger', lerp(a, b, r.walk.phase), r.s, a, b, r.walk.dir * r.walk.speed);
   }
   if (r.station) ents.spawnStation(LANES[r.safe], r.s);
+  if (r.power >= 0) powers.spawn(r.power, LANES[r.safe], r.powerS);
   for (let i = 0; i < r.coins.length; i++) { const c = r.coins[i]; ents.spawnCoin(LANES[c.lane], c.s, c.y); }
 }
 
@@ -170,16 +229,27 @@ function updatePlaying(dt) {
   const step = g.speed * dt;
   g.dist += step;
 
-  g.nitro -= (100 / tankSeconds(g.dist)) * dt;
+  if (pw.t[0] > 0) pw.t[0] = Math.max(0, pw.t[0] - dt);
+  if (pw.t[2] > 0) pw.t[2] = Math.max(0, pw.t[2] - dt);
+  if (pw.t[3] > 0) pw.t[3] = Math.max(0, pw.t[3] - dt);
+
+  if (!(pw.t[2] > 0)) g.nitro -= (100 / tankSeconds(g.dist)) * dt;
   if (g.nitro <= 0) { g.nitro = 0; die('empty'); return; }
 
   // sideways and vertical movement
   const tx = LANES[g.lane];
   g.px += (tx - g.px) * (1 - Math.exp(-PLAYER.laneRate * dt));
   if (g.air) {
-    g.vy -= PLAYER.gravity * dt;
+    g.vy -= g.grav * dt;
     g.py += g.vy * dt;
-    if (g.py <= 0) { g.py = 0; g.vy = 0; g.air = false; if (g.slideQueued) { g.slideT = PLAYER.slideTime; g.slideQueued = false; } }
+    if (g.py <= 0) {
+      g.py = 0; g.vy = 0; g.air = false;
+      if (g.slideQueued) { g.slideT = PLAYER.slideTime; g.slideQueued = false; }
+      if (g.giant) {                                   // a giant jump can come down anywhere: a moment of safety to find a lane
+        g.giant = false; g.safeT = Math.max(g.safeT, g.time + POWER.landGrace);
+        powers.ring(1, g.px); fx.burst(g.px, 0.15, g.dist, 10, JUMP_COL); g.shake = Math.max(g.shake, 0.12);
+      }
+    }
   }
   if (g.slideT > 0) g.slideT -= dt;
   if (g.stumbleT > 0) g.stumbleT -= dt;
@@ -202,6 +272,14 @@ function updatePlaying(dt) {
     if (far < -9) { o.active = false; continue; }
     if (near < PLAYER.hd && far > -PLAYER.hd && Math.abs(g.px - o.x) < def.hw + PLAYER.hw && g.py < def.y1 && g.py + h > def.y0) {
       if (g.time < o.hitT) continue;
+      // in a giant jump he flies over everything; right after it, or after a shield hit, nothing touches him.
+      // The obstacle is marked so it cannot hit once that moment is over.
+      if (g.giant || g.time < g.safeT) { o.hitT = g.time + 1.5; continue; }
+      if (pw.t[1] > 0) {                               // the shield takes this hit, whatever it would have been
+        pw.t[1] = 0; o.hitT = g.time + 1.5; g.safeT = g.time + POWER.shieldGrace; g.shake = 0.3;
+        powers.pop(); fx.burst(g.px, 1.1, g.dist, 40, SHIELD_COL);
+        continue;
+      }
       // the obstacle front reached us just now = head-on; otherwise we moved into its side or top
       if (near > PLAYER.hd - step - 0.3) { die('crash'); return; }
       o.hitT = g.time + 0.6;
@@ -211,13 +289,26 @@ function updatePlaying(dt) {
   }
 
   // coins
-  const coins = ents.coins;
+  const coins = ents.coins, pull = pw.t[0] > 0, pullK = pull ? 1 - Math.exp(-dt * POWER.magnetRate) : 0;
   for (let i = 0; i < coins.length; i++) {
     const c = coins[i];
     if (!c.active) continue;
     const rel = c.s - g.dist;
     if (rel < -7) { c.active = false; continue; }
-    if (rel < 0.8 && rel > -0.8 && Math.abs(g.px - c.x) < 0.8 && Math.abs(g.py + 0.9 - c.y) < 1.05) { c.active = false; g.coins++; fx.burst(c.x, c.y, c.s, 5); }
+    if (pull) {                                        // the magnet draws in the coins of every lane
+      if (rel < POWER.magnetReach && rel > -0.8) { c.x += (g.px - c.x) * pullK; c.y += (g.py + 1.05 - c.y) * pullK; }
+      if (rel < 0.7 && rel > -0.8 && Math.abs(g.px - c.x) < 0.9) { c.active = false; g.coins++; fx.burst(c.x, c.y, c.s, 4, MAGNET_COL); }
+    } else if (rel < 0.8 && rel > -0.8 && Math.abs(g.px - c.x) < 0.8 && Math.abs(g.py + 0.9 - c.y) < 1.05) { c.active = false; g.coins++; fx.burst(c.x, c.y, c.s, 5); }
+  }
+
+  // power-up pickups (taken at any height, so a jump does not miss one)
+  const pks = powers.pickups;
+  for (let i = 0; i < pks.length; i++) {
+    const p = pks[i];
+    if (!p.active) continue;
+    const rel = p.s - g.dist;
+    if (rel < -9) { p.active = false; continue; }
+    if (rel < 1 && rel > -1 && Math.abs(g.px - p.x) < 0.95) { p.active = false; pw.picks++; givePower(p.type, p.x, p.s); }
   }
 
   // refill stations
@@ -228,7 +319,7 @@ function updatePlaying(dt) {
     const rel = st.s - g.dist;
     if (rel < -9) { st.active = false; continue; }
     if (rel < 1 && rel > -1 && Math.abs(g.px - st.x) < 0.95) {
-      st.active = false; g.nitro = 100; courier.burst(); fx.burst(st.x, 1.2, st.s, 22, [0.9, 2.0, 2.6]); g.fovKick = 1; showToast('מילוי חנקן', 'fill');
+      st.active = false; g.nitro = 100; courier.burst(); fx.burst(st.x, 1.2, st.s, 22, [0.9, 2.0, 2.6]); g.fovKick = 1; showToast('Refilled!', 'fill');
     }
   }
 
@@ -246,7 +337,7 @@ function update(dt) {
     g.dieT += dt;
     if (g.cause === 'empty') { g.speed *= Math.exp(-dt * 4); g.dist += g.speed * dt; }
     else { g.speed = 0; g.dist -= dt * 3.2 * Math.max(0, 1 - g.dieT * 3); }      // knocked back a little
-    if (g.air) { g.vy -= PLAYER.gravity * dt; g.py = Math.max(0, g.py + g.vy * dt); }
+    if (g.air) { g.vy -= g.grav * dt; g.py = Math.max(0, g.py + g.vy * dt); }
     visualDist = g.dist;
     if (g.dieT > 1.0) showOver();
   } else if (g.state === 'start') {
@@ -268,10 +359,14 @@ function update(dt) {
   pose.stumble = Math.max(0, g.stumbleT * 2);
   courier.root.position.x = g.px;
   courier.update(dt, pose);
+  for (let i = 0; i < 4; i++) pw.on[i] = pw.t[i] > 0 ? 1 : 0;
+  fxState.px = g.px; fxState.py = g.py; fxState.vy = g.vy; fxState.air = g.air; fxState.speed = g.state === 'playing' ? g.speed : 0;
+  powers.update(dt, g.time, fxState);
 
   crowd.begin();
   world.update(visualDist, dt, g.time);
   ents.sync(g.state === 'start' ? -1000 : g.dist, g.time);
+  powers.sync(g.dist, g.time);
   crowd.end();
 
   // sense of speed: wider view, camera a little further back, speed lines, a slight tremble
@@ -321,7 +416,7 @@ document.addEventListener('visibilitychange', () => { running = !document.hidden
 createInput(canvas, act);
 $('btn-start').addEventListener('click', () => startGame());
 $('btn-again').addEventListener('click', () => startGame());
-$('start-best').textContent = g.best ? 'שיא: ' + g.best + ' מ׳' : '';
+$('start-best').textContent = g.best ? 'Best: ' + g.best + ' m' : '';
 window.__ready = true;
 
 // Hooks for the automatic checks (stepping the game without waiting for real time).
@@ -337,7 +432,13 @@ window.__game = {
   crowdStats: () => crowd.stats,
   quality: (l) => gfx.setLevel(l),
   tris() { const out = []; scene.traverse((o) => { if (o.isMesh && o.visible) { const n = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3, c = o.isInstancedMesh ? o.count : 1; if (c) out.push([Math.round(n * c), Math.round(n), c, o.castShadow ? 'cast' : '', 'L' + o.layers.mask]); } }); return out.sort((a, b) => b[0] - a[0]).slice(0, 28); },
-  jump(dist) { g.dist = dist; g.nitro = 100; world.reset(dist); ents.clear(); rows = []; gen = createGenerator(mulberry32(g.seed), dist + 30); },
+  jump(dist) { g.dist = dist; g.nitro = 100; world.reset(dist); ents.clear(); for (const p of powers.pickups) p.active = false; rows = []; gen = createGenerator(mulberry32(g.seed), dist + 30, powerSeed(g.seed)); },
+  // power-ups: give(type) hands one over as if picked up, power() reports what is active, place() puts a pickup ahead
+  give(type, seconds) { givePower(type, g.px, g.dist); if (seconds) pw.t[type] = seconds; },
+  power: () => ({ t: pw.t.slice(), picks: pw.picks, giant: g.giant, safe: g.time < g.safeT, levels: powers.levels.slice(), pickups: powers.pickups.filter((p) => p.active).map((p) => ({ type: p.type, x: p.x, s: p.s })) }),
+  place(type, lane, ahead) { return !!powers.spawn(type, LANES[lane], g.dist + ahead); },
+  obstacle(type, lane, ahead) { return !!ents.spawnObstacle(type, LANES[lane], g.dist + ahead); },
+  coin(lane, ahead, y = 0.9) { return !!ents.spawnCoin(LANES[lane], g.dist + ahead, y); },
   step(dt = 1 / 60, n = 1, draw = true) {
     for (let i = 0; i < n; i++) update(dt);
     if (draw) gfx.render(dt, g.time);
@@ -347,6 +448,10 @@ window.__game = {
 };
 
 gfx.compile();
+powers.warm(true);                         // one hidden frame with every power effect in it: their shaders are built now
+update(1 / 60);
+gfx.render(1 / 60, g.time);
+powers.warm(false);
 update(1 / 60);
 gfx.render(1 / 60, g.time);
 requestAnimationFrame((ts) => { last = ts; requestAnimationFrame(frame); });

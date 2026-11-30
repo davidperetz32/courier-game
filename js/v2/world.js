@@ -12,10 +12,10 @@ const AHEAD = 186;                                         // props and people a
 const STEEL = 0x2a2420, BRASS = 0xc9a25a;
 
 export const ZONES = [
-  { name: 'צ׳ק-אין',       haze: 0x8f7058, floor: 0xffffff, led: 0xffb163 },
-  { name: 'בידוק ביטחוני',  haze: 0x66788a, floor: 0xd4e2f2, led: 0x4da3ff },
-  { name: 'דיוטי פרי',      haze: 0x8a5a70, floor: 0xffe0ea, led: 0xff4fd8 },
-  { name: 'שערי העלייה',    haze: 0x94804e, floor: 0xfff2d2, led: 0x5dff9d }
+  { name: 'Check-in', haze: 0x8f7058, floor: 0xffffff, led: 0xffb163 },
+  { name: 'Security', haze: 0x66788a, floor: 0xd4e2f2, led: 0x4da3ff },
+  { name: 'Duty Free', haze: 0x8a5a70, floor: 0xffe0ea, led: 0xff4fd8 },
+  { name: 'Gates', haze: 0x94804e, floor: 0xfff2d2, led: 0x5dff9d }
 ];
 
 export function createWorld(gfx, crowd) {

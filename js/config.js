@@ -15,6 +15,22 @@ export const PLAYER = {
 
 export const lerp = (a, b, t) => a + (b - a) * t;
 
+// Power-ups. Types by index: 0 magnet, 1 shield, 2 never-empty tank, 3 giant jump.
+export const POWER = {
+  first: 150,            // distance of the first pickup (it lands on the first free safe lane after this)
+  gapMin: 250,           // the next pickup comes 250-400 m after the previous one
+  gapMax: 400,
+  late: 40,              // if no free row came up within this many metres, the pickup goes between two rows instead
+  coinClear: 2.3,        // no coins this close to a pickup (metres)
+  time: [10, 0, 10, 10], // seconds each power lasts; 0 = until used (the shield)
+  magnetReach: 11,       // coins this far ahead fly to the courier (metres)
+  magnetRate: 7.5,       // how fast they close in
+  shieldGrace: 1.0,      // seconds nothing can hit after the shield took a hit
+  jumpV: 12.5,           // giant jump: 3.55 m high, 1.14 s in the air (the normal jump is 1.2 m, 0.57 s)
+  jumpG: 22,
+  landGrace: 0.6         // seconds nothing can hit after landing from a giant jump
+};
+
 // 0 at the start, creeps towards 1 (about 0.25 at 500 m, 0.67 at 2 km, 0.9 at 4 km).
 export function difficulty(s) {
   return 1 - Math.exp(-Math.max(0, s) / 1800);

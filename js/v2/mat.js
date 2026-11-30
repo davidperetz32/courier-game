@@ -38,12 +38,18 @@ export function createAtlas(renderer, imgs = {}) {
     sx += w + PAD; shelf = Math.max(shelf, h);
   }
   const rnd = mulberry32(77);
-  const text = (ctx, str, px, cx, cy, color, weight = 800, align = 'center') => {
-    ctx.font = `${weight} ${px}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = color;
+  // maxW: the text is shrunk to fit that width (every slot clips what does not fit)
+  const fit = (ctx, str, px, weight, maxW) => {
+    ctx.font = `${weight} ${px}px ${FONT}`;
+    if (maxW) { const m = ctx.measureText(str).width; if (m > maxW) { px = Math.floor(px * maxW / m); ctx.font = `${weight} ${px}px ${FONT}`; } }
+    return px;
+  };
+  const text = (ctx, str, px, cx, cy, color, weight = 800, align = 'center', maxW = 0) => {
+    fit(ctx, str, px, weight, maxW); ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = color;
     ctx.fillText(str, cx, cy);
   };
-  const neon = (ctx, str, px, cx, cy, color, core = '#ffffff') => {
-    ctx.font = `800 ${px}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const neon = (ctx, str, px, cx, cy, color, core = '#ffffff', maxW = 0) => {
+    px = fit(ctx, str, px, 800, maxW); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.shadowColor = color; ctx.shadowBlur = px * 0.35; ctx.fillStyle = color;
     ctx.fillText(str, cx, cy); ctx.fillText(str, cx, cy);
     ctx.shadowBlur = px * 0.08; ctx.fillStyle = core; ctx.globalAlpha = 0.85;
@@ -62,26 +68,24 @@ export function createAtlas(renderer, imgs = {}) {
   slot('board', 640, 352, (g, w, h) => {
     g.fillStyle = '#0b1220'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#f5b301'; g.fillRect(0, 0, w, 54);
-    text(g, 'יציאות', 34, w - 80, 29, '#0b1220');
-    text(g, 'DEPARTURES', 28, 130, 29, '#0b1220');
-    const rows = [['18:05', 'לונדון', 'London', 'A3', 'עולים למטוס', '#4ade80'], ['18:20', 'פריז', 'Paris', 'A7', 'בזמן', '#e2e8f0'], ['18:40', 'ניו יורק', 'New York', 'B2', 'בזמן', '#e2e8f0'],
-      ['18:55', 'רומא', 'Rome', 'A1', 'לשער', '#fbbf24'], ['19:10', 'אתונה', 'Athens', 'B5', 'בזמן', '#e2e8f0'], ['19:30', 'טוקיו', 'Tokyo', 'A9', 'בזמן', '#e2e8f0'], ['19:45', 'ברלין', 'Berlin', 'B1', 'בזמן', '#e2e8f0']];
+    text(g, 'DEPARTURES', 30, 24, 29, '#0b1220', 800, 'left');
+    const rows = [['18:05', 'London', 'A3', 'Boarding', '#4ade80'], ['18:20', 'Paris', 'A7', 'On time', '#e2e8f0'], ['18:40', 'New York', 'B2', 'On time', '#e2e8f0'],
+      ['18:55', 'Rome', 'A1', 'Go to gate', '#fbbf24'], ['19:10', 'Athens', 'B5', 'On time', '#e2e8f0'], ['19:30', 'Tokyo', 'A9', 'On time', '#e2e8f0'], ['19:45', 'Berlin', 'B1', 'On time', '#e2e8f0']];
     rows.forEach((r, i) => {
       const y = 78 + i * 39;
       if (i % 2 === 0) { g.fillStyle = '#131c2e'; g.fillRect(0, y - 19, w, 38); }
       text(g, r[0], 25, 54, y, '#fbbf24', 700);
-      text(g, r[2], 23, 124, y, '#f8fafc', 600, 'left');
-      text(g, r[1], 24, w - 150, y, '#f8fafc', 600, 'right');
-      text(g, r[3], 25, w - 100, y, '#7dd3fc', 800);
-      text(g, r[4], 19, w - 14, y, r[5], 700, 'right');
+      text(g, r[1], 25, 124, y, '#f8fafc', 600, 'left');
+      text(g, r[2], 25, 392, y, '#7dd3fc', 800);
+      text(g, r[3], 21, w - 18, y, r[4], 700, 'right');
     });
   });
 
-  slot('neon_checkin', 512, 192, (g, w, h) => { g.fillStyle = '#120a06'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#ffb347'); neon(g, 'צ׳ק-אין', 88, w / 2, 78, '#ff9a3c', '#fff3d6'); neon(g, 'CHECK-IN', 36, w / 2, 148, '#ffd08a'); });
-  slot('neon_dep', 512, 192, (g, w, h) => { g.fillStyle = '#04101a'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#38e8ff'); neon(g, 'יציאות', 88, w / 2, 78, '#38e8ff', '#e8fdff'); neon(g, 'DEPARTURES', 34, w / 2, 148, '#9ef3ff'); });
-  slot('neon_info', 320, 160, (g, w, h) => { g.fillStyle = '#141002'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#ffe04a'); neon(g, 'מידע', 84, w / 2, 84, '#ffe04a', '#fffbe0'); });
-  slot('neon_cafe', 320, 160, (g, w, h) => { g.fillStyle = '#160410'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#ff5fb7'); neon(g, 'קפה', 92, w / 2, 84, '#ff5fb7', '#ffe6f4'); });
-  slot('neon_gates', 512, 128, (g, w, h) => { g.fillStyle = '#06140c'; g.fillRect(0, 0, w, h); neon(g, 'שערים A1-A9  ←', 60, w / 2, 66, '#5dff9d', '#eafff2'); });
+  slot('neon_checkin', 512, 192, (g, w, h) => { g.fillStyle = '#120a06'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#ffb347'); neon(g, 'CHECK-IN', 100, w / 2, 100, '#ff9a3c', '#fff3d6', w - 84); });
+  slot('neon_dep', 512, 192, (g, w, h) => { g.fillStyle = '#04101a'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#38e8ff'); neon(g, 'DEPARTURES', 100, w / 2, 100, '#38e8ff', '#e8fdff', w - 84); });
+  slot('neon_info', 320, 160, (g, w, h) => { g.fillStyle = '#141002'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#ffe04a'); neon(g, 'INFO', 84, w / 2, 84, '#ffe04a', '#fffbe0', w - 70); });
+  slot('neon_cafe', 320, 160, (g, w, h) => { g.fillStyle = '#160410'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#ff5fb7'); neon(g, 'CAF\u00c9', 88, w / 2, 84, '#ff5fb7', '#ffe6f4', w - 70); });
+  slot('neon_gates', 512, 128, (g, w, h) => { g.fillStyle = '#06140c'; g.fillRect(0, 0, w, h); neon(g, '\u2190  GATES A1-A9', 60, w / 2, 66, '#5dff9d', '#eafff2', w - 50); });
 
   for (let i = 1; i <= 3; i++) slot('ctr' + i, 160, 128, (g, w, h) => {
     g.fillStyle = '#0d1117'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffb347'; g.fillRect(0, h - 14, w, 14);
@@ -90,8 +94,8 @@ export function createAtlas(renderer, imgs = {}) {
 
   slot('screen_kiosk', 192, 256, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#0e7490'); gr.addColorStop(1, '#155e75'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    text(g, 'צ׳ק-אין עצמי', 26, w / 2, 34, '#ecfeff');
-    g.fillStyle = '#ecfeff'; g.beginPath(); g.roundRect(28, 64, w - 56, 62, 12); g.fill(); text(g, 'התחל', 30, w / 2, 96, '#0e7490');
+    text(g, 'Self check-in', 26, w / 2, 34, '#ecfeff', 800, 'center', w - 24);
+    g.fillStyle = '#ecfeff'; g.beginPath(); g.roundRect(28, 64, w - 56, 62, 12); g.fill(); text(g, 'Start', 30, w / 2, 96, '#0e7490');
     g.fillStyle = '#67e8f9'; g.beginPath(); g.roundRect(28, 142, 60, 60, 10); g.fill(); g.beginPath(); g.roundRect(104, 142, 60, 60, 10); g.fill();
     g.fillStyle = '#a5f3fc'; g.fillRect(28, 220, w - 56, 8); g.fillRect(28, 236, w - 100, 8);
   });
@@ -140,30 +144,30 @@ export function createAtlas(renderer, imgs = {}) {
   });
 
   // more signs
-  slot('neon_security', 512, 192, (g, w, h) => { g.fillStyle = '#030c18'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#4da3ff'); neon(g, 'בידוק ביטחוני', 70, w / 2, 78, '#4da3ff', '#eaf4ff'); neon(g, 'SECURITY', 36, w / 2, 148, '#9cc9ff'); });
-  slot('neon_duty', 512, 192, (g, w, h) => { g.fillStyle = '#16040f'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#ff4fd8'); neon(g, 'דיוטי פרי', 84, w / 2, 78, '#ff4fd8', '#ffe9fb'); neon(g, 'DUTY FREE', 36, w / 2, 148, '#ffd76a', '#fff7dc'); });
-  slot('neon_gatesbig', 512, 192, (g, w, h) => { g.fillStyle = '#04140b'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#5dff9d'); neon(g, 'שערי עלייה', 80, w / 2, 78, '#5dff9d', '#eafff2'); neon(g, 'GATES', 36, w / 2, 148, '#b7ffd4'); });
-  slot('neon_shop1', 320, 128, (g, w, h) => { g.fillStyle = '#140a02'; g.fillRect(0, 0, w, h); neon(g, 'בשמים', 78, w / 2, 66, '#ffd76a', '#fff7dc'); });
-  slot('neon_shop2', 320, 128, (g, w, h) => { g.fillStyle = '#04121a'; g.fillRect(0, 0, w, h); neon(g, 'שוקולד', 74, w / 2, 66, '#38e8ff', '#e8fdff'); });
-  slot('neon_shop3', 320, 128, (g, w, h) => { g.fillStyle = '#160410'; g.fillRect(0, 0, w, h); neon(g, 'מתנות', 78, w / 2, 66, '#ff5fb7', '#ffe6f4'); });
+  slot('neon_security', 512, 192, (g, w, h) => { g.fillStyle = '#030c18'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#4da3ff'); neon(g, 'SECURITY', 100, w / 2, 100, '#4da3ff', '#eaf4ff', w - 84); });
+  slot('neon_duty', 512, 192, (g, w, h) => { g.fillStyle = '#16040f'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#ff4fd8'); neon(g, 'DUTY FREE', 100, w / 2, 100, '#ff4fd8', '#ffe9fb', w - 84); });
+  slot('neon_gatesbig', 512, 192, (g, w, h) => { g.fillStyle = '#04140b'; g.fillRect(0, 0, w, h); neonFrame(g, w, h, '#5dff9d'); neon(g, 'GATES', 104, w / 2, 100, '#5dff9d', '#eafff2', w - 84); });
+  slot('neon_shop1', 320, 128, (g, w, h) => { g.fillStyle = '#140a02'; g.fillRect(0, 0, w, h); neon(g, 'PERFUME', 78, w / 2, 66, '#ffd76a', '#fff7dc', w - 44); });
+  slot('neon_shop2', 320, 128, (g, w, h) => { g.fillStyle = '#04121a'; g.fillRect(0, 0, w, h); neon(g, 'CHOCOLATE', 74, w / 2, 66, '#38e8ff', '#e8fdff', w - 44); });
+  slot('neon_shop3', 320, 128, (g, w, h) => { g.fillStyle = '#160410'; g.fillRect(0, 0, w, h); neon(g, 'GIFTS', 78, w / 2, 66, '#ff5fb7', '#ffe6f4', w - 44); });
   ['A1', 'A2', 'A3', 'A4'].forEach((t, i) => slot('gate' + (i + 1), 192, 192, (g, w, h) => {
     g.fillStyle = '#0d1117'; g.fillRect(0, 0, w, h); g.fillStyle = '#f5b301'; g.fillRect(0, 0, w, 44);
-    text(g, 'שער · GATE', 24, w / 2, 23, '#0d1117'); text(g, t, 104, w / 2, 118, '#fff6e0');
+    text(g, 'GATE', 26, w / 2, 23, '#0d1117'); text(g, t, 104, w / 2, 118, '#fff6e0');
   }));
   slot('hang_gates', 384, 192, (g, w, h) => {                               // the sign you slide under
     g.fillStyle = '#10233f'; g.fillRect(0, 0, w, h); g.fillStyle = '#f5b301'; g.fillRect(0, h - 26, w, 26);
-    text(g, '↑', 110, 62, 84, '#ffffff'); text(g, 'שערים', 62, 250, 58, '#ffffff'); text(g, 'Gates A-B', 34, 250, 122, '#bcd7ff', 700);
+    text(g, '\u2191', 110, 62, 84, '#ffffff'); text(g, 'GATES', 66, 250, 58, '#ffffff'); text(g, 'A - B', 38, 250, 122, '#bcd7ff', 700);
   });
   slot('info_i', 192, 256, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#0f766e'); gr.addColorStop(1, '#134e4a'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
     g.fillStyle = '#ecfeff'; g.beginPath(); g.arc(w / 2, 80, 54, 0, 7); g.fill(); text(g, 'i', 92, w / 2, 86, '#0f766e');
-    text(g, 'מודיעין', 34, w / 2, 176, '#ecfeff'); text(g, 'INFO', 28, w / 2, 220, '#99f6e4', 700);
+    text(g, 'INFO', 44, w / 2, 196, '#ecfeff');
   });
   slot('wet', 128, 160, (g, w, h) => {
     g.fillStyle = '#facc15'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#111827'; g.beginPath(); g.moveTo(w / 2, 14); g.lineTo(w - 16, 96); g.lineTo(16, 96); g.fill();
     g.fillStyle = '#facc15'; g.beginPath(); g.moveTo(w / 2, 34); g.lineTo(w - 34, 86); g.lineTo(34, 86); g.fill();
-    text(g, '!', 44, w / 2, 68, '#111827'); text(g, 'רצפה רטובה', 19, w / 2, 126, '#111827');
+    text(g, '!', 44, w / 2, 68, '#111827'); text(g, 'WET FLOOR', 19, w / 2, 126, '#111827', 800, 'center', w - 14);
   });
   slot('screen_xray', 192, 128, (g, w, h) => {
     g.fillStyle = '#04121c'; g.fillRect(0, 0, w, h);
@@ -198,7 +202,7 @@ export function createAtlas(renderer, imgs = {}) {
   // luggage stickers
   const stick = [
     (g, w, h) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(w / 2, h / 2, 28, 0, 7); g.fill(); g.fillStyle = '#ef4444'; g.beginPath(); g.arc(w / 2 - 9, h / 2 - 6, 11, 0, 7); g.arc(w / 2 + 9, h / 2 - 6, 11, 0, 7); g.fill(); g.beginPath(); g.moveTo(w / 2 - 19, h / 2 - 1); g.lineTo(w / 2 + 19, h / 2 - 1); g.lineTo(w / 2, h / 2 + 21); g.fill(); },
-    (g, w, h) => { g.fillStyle = '#fde047'; g.fillRect(4, 14, w - 8, h - 28); g.strokeStyle = '#b91c1c'; g.lineWidth = 3; g.strokeRect(6, 16, w - 12, h - 32); text(g, 'שביר', 20, w / 2, h / 2 + 1, '#b91c1c'); },
+    (g, w, h) => { g.fillStyle = '#fde047'; g.fillRect(4, 14, w - 8, h - 28); g.strokeStyle = '#b91c1c'; g.lineWidth = 3; g.strokeRect(6, 16, w - 12, h - 32); text(g, 'FRAGILE', 20, w / 2, h / 2 + 1, '#b91c1c', 800, 'center', w - 18); },
     (g, w, h) => { g.fillStyle = '#0ea5e9'; g.beginPath(); g.arc(w / 2, h / 2, 28, 0, 7); g.fill(); g.strokeStyle = '#e0f2fe'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(w / 2, h / 2, 12, 27, 0, 0, 7); g.moveTo(5, h / 2); g.lineTo(w - 5, h / 2); g.moveTo(w / 2 - 24, h / 2 - 13); g.lineTo(w / 2 + 24, h / 2 - 13); g.moveTo(w / 2 - 24, h / 2 + 13); g.lineTo(w / 2 + 24, h / 2 + 13); g.stroke(); },
     (g, w, h) => { g.fillStyle = '#f97316'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 12 : 29; g.lineTo(w / 2 + Math.cos(a) * r, h / 2 + Math.sin(a) * r); } g.fill(); },
     (g, w, h) => { g.fillStyle = '#f8fafc'; g.beginPath(); g.roundRect(3, 12, w - 6, h - 24, 8); g.fill(); for (let i = 0; i < 3; i++) { g.fillStyle = ['#ef4444', '#facc15', '#22c55e'][i]; g.fillRect(8, 19 + i * 10, w - 16, 7); } },

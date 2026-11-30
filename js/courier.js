@@ -7,6 +7,7 @@
 //   burst()          extra vapour puff (refill)
 //   reset()
 //   ready            promise, resolves to 'model' or 'placeholder' when it is known which one is shown
+//   parts()          { dewar, feet, puffs } for the power-up effects (call after ready)
 //
 // Animation: every clip is an action in one mixer and all of them are blended by weight each frame.
 // The weights follow the game state at once (about 0.06 s of smoothing), so nothing waits for a clip to end.
@@ -186,5 +187,8 @@ export function createCourier() {
     if (mixer) act.Run.time = 0;
   }
 
-  return { root, update, burst, reset, ready };
+  // For the power-up effects: the tank and feet nodes of the model (null / empty with the placeholder) and the vapour mesh.
+  const parts = () => ({ dewar: model ? dewar : null, feet: model ? ['foot_l', 'foot_r'].map((n) => model.getObjectByName(n)).filter(Boolean) : [], puffs });
+
+  return { root, update, burst, reset, ready, parts };
 }
