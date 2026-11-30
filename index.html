@@ -19,7 +19,7 @@
       -webkit-touch-callout: none;
       -webkit-user-select: none; user-select: none; }
   html, body {
-    position: fixed; inset: 0; width: 100%; height: 100%;
+    position: fixed; inset: 0; width: 100%; height: var(--app-h, 100%);   /* --app-h: see window.__fit below */
     overflow: hidden; overscroll-behavior: none; touch-action: none;
     background: #f5e4c3;
     font-family: -apple-system, system-ui, "Arial Hebrew", "Segoe UI", Arial, sans-serif;
@@ -162,6 +162,26 @@
     </div>
   </div>
 </div>
+<script>
+// The app installed on an iPhone home screen draws under the status bar, but iOS reports a page that is shorter than
+// the screen by the height of that bar, which left an empty strip at the bottom. When exactly that is seen (installed
+// app, page a little shorter than the screen) the page is given the full screen height. Everywhere else: no change.
+window.__fit = function () {
+  var h = 0;
+  try {
+    if (navigator.standalone === true && window.screen) {
+      var w = window.innerWidth, ih = window.innerHeight, ch = document.documentElement.clientHeight;
+      if (ch > 0 && ch < ih) ih = ch;                   // whichever of the two iOS reports short
+      var full = w > ih ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+      if (full - ih > 0 && full - ih <= 60) h = full;
+    }
+  } catch (x) { h = 0; }
+  window.__appH = h;                                   // read by gfx.resize(), so the picture is not stretched
+  if (h) document.documentElement.style.setProperty('--app-h', h + 'px');
+  else document.documentElement.style.removeProperty('--app-h');
+};
+window.__fit();
+</script>
 <script>
 // Safety net: if the game fails to start (for example a graphics feature the phone lacks), show why
 // on the start card and retry once in a lighter mode, instead of leaving a dead button.

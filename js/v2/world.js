@@ -60,7 +60,6 @@ export function createWorld(gfx, crowd) {
       d.pbr(0.8, 0).tube(pts, 0.012, 0x16120f, 3);
       pts.forEach((p, i) => { if (i > 0 && i < 14) d.pbr(0.4, 0, 8).sph(0.055, i % 3 === 1 ? 0xffb163 : 0xffe2b0, p[0], p[1] - 0.07, p[2], 6, 4); });
     }
-    for (const x of [-1, 1]) d.pbr(0.28, 1).box(0.05, 0.006, SEG, BRASS, x, 0.003, -SEG / 2);   // brass lane inlays
     segMesh(b.build(), propMat, { cast: true });
     segMesh(d.build(), propMat, { layer: 2 }).count = 7;          // lamps and bulbs only out to 120 m; beyond that the haze has them
   }

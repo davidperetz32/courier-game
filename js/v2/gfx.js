@@ -83,7 +83,7 @@ export async function createGfx(canvas) {
 
   function pixelRatio() { return Math.min(window.devicePixelRatio || 1, STEPS[level].dpr, DPR_CAP); }
   function resize() {
-    const w = window.innerWidth, h = window.innerHeight, dpr = pixelRatio();
+    const w = window.innerWidth, h = window.__appH || window.innerHeight, dpr = pixelRatio();   // __appH: installed iPhone app, see index.html
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     if (composer) composer.setSize(w, h);

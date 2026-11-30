@@ -34,11 +34,14 @@ const powers = createPowers(gfx, courier);
 
 let baseFov = 70;
 function resize() {
+  if (window.__fit) window.__fit();                     // installed iPhone app: full screen height (see index.html)
   gfx.resize();
   baseFov = camera.aspect < 0.8 ? 70 : camera.aspect < 1.3 ? 62 : 52;
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 250));
+window.addEventListener('pageshow', resize);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resize(); });
 resize();
 
 // ---------- state ----------
