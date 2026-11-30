@@ -25,9 +25,10 @@ const crowd = createCrowd(gfx, createSimpleCrowd(gfx));
 const world = createWorld(gfx, crowd);
 const ents = createEntities(gfx, crowd);
 const fx = createFx(gfx);
-const courier = createCourier();
+// the model's shaders are built before it is shown, so a model that arrives late does not make a run stutter
+const courier = createCourier({ prepare: (model) => gfx.prepare(model) });
 window.__cs = 'loading';                              // which courier is shown: loading | model | placeholder (visible with ?fps=1)
-courier.ready.then((s) => { window.__cs = s; });
+courier.onChange((s) => { window.__cs = s; });        // also when the model arrives late and replaces the placeholder
 scene.add(courier.root);
 const powers = createPowers(gfx, courier);
 
@@ -428,6 +429,15 @@ window.__game = {
   info: () => gfx.info(),
   dropped: () => world.dropped,
   courier: () => courier.ready,
+  // which courier is on screen, how the download went, and whether the power effects sit on the real model
+  courierInfo() {
+    let puffs = 0, skinned = 0, meshes = 0;
+    const seen = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+    courier.root.traverse((o) => { if (o.isInstancedMesh && seen(o)) puffs++; if (o.isSkinnedMesh) skinned++; if (o.isMesh) meshes++; });
+    const p = courier.parts(), at = (o) => { const v = o.getWorldPosition(camera.position.clone()); return [v.x, v.y, v.z]; };
+    return Object.assign(courier.status(), { cs: window.__cs, puffs, skinned, meshes, top: courier.root.children.length,
+      dewar: p.dewar ? at(p.dewar) : null, feet: p.feet.map(at), fx: powers.probe() });
+  },
   crowd: () => crowd.ready,
   crowdStats: () => crowd.stats,
   quality: (l) => gfx.setLevel(l),

@@ -224,7 +224,9 @@ export function createPowers(gfx, courier) {
 
   // parts of the courier model (missing when the placeholder courier is shown: the effects then use fixed spots)
   let dewarNode = null, feet = [], puffMesh = null;
-  courier.ready.then(() => { const p = courier.parts(); dewarNode = p.dewar; feet = p.feet; puffMesh = p.puffs; });
+  const findParts = () => { const p = courier.parts(); dewarNode = p.dewar; feet = p.feet; puffMesh = p.puffs; };
+  courier.ready.then(findParts);
+  if (courier.onChange) courier.onChange(findParts);          // the model can arrive late and replace the placeholder, also while a power is on
 
   // ---------- per-frame ----------
   const k = [0, 0, 0, 0];                            // how much of each effect is showing, 0..1
@@ -355,5 +357,9 @@ export function createPowers(gfx, courier) {
     if (puffMesh) puffMesh.material.color.setRGB(1, 1, 1);
   }
 
-  return { pickups, spawn, sync, update, pop, picked, ring, clear, warm, burstCol, levels: k };
+  // For the automatic checks: whether the effects follow the real model, and where the tank and feet effects are (world).
+  const probe = () => ({ dewar: !!dewarNode, feet: feet.length, tank: tk.glow.getWorldPosition(new THREE.Vector3()).toArray(), tankOn: tk.glow.visible,
+    feetFx: jp.feet.map((f) => f.position.toArray()), feetOn: jp.feet[0].visible, puffColor: puffMesh ? puffMesh.material.color.toArray() : null });
+
+  return { pickups, spawn, sync, update, pop, picked, ring, clear, warm, burstCol, probe, levels: k };
 }

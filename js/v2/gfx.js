@@ -150,7 +150,21 @@ export async function createGfx(canvas) {
     resize, render, measure,
     setLevel(l, lock = true) { level = Math.max(0, Math.min(STEPS.length - 1, l)); if (lock) { locked = true; lad.done = true; } applyLevel(); },
     info: () => ({ ...lastInfo, level, ladderDone: lad.done, dpr: renderer.getPixelRatio(), programs: renderer.info.programs.length, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries }),
-    compile: () => renderer.compile(scene, camera)
+    compile: () => renderer.compile(scene, camera),
+    // Gets an object that is not in the scene yet ready to be drawn (the courier model when it arrives late): builds its
+    // shaders for the buffer the scene is really drawn into, without blocking, then uploads its textures one per tick.
+    // So showing it in the middle of a run costs a short stutter and not a long one. Returns a promise.
+    async prepare(obj) {
+      if (!renderer.compileAsync) return;
+      const target = renderer.getRenderTarget();
+      let built;
+      if (composer) renderer.setRenderTarget(composer.inputBuffer);
+      try { built = renderer.compileAsync(obj, camera, scene); } finally { renderer.setRenderTarget(target); }
+      await built;
+      const texs = new Set();
+      obj.traverse((o) => { const m = o.material; if (m) for (const k in m) { const v = m[k]; if (v && v.isTexture) texs.add(v); } });
+      for (const t of texs) { renderer.initTexture(t); await new Promise((r) => setTimeout(r, 0)); }
+    }
   };
   applyLevel();
   return gfx;

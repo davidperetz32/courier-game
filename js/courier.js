@@ -6,13 +6,20 @@
 //                             nitro (0..1), stumble (0..1), idle (start screen), vy (vertical speed, optional) }
 //   burst()          extra vapour puff (refill)
 //   reset()
-//   ready            promise, resolves to 'model' or 'placeholder' when it is known which one is shown
-//   parts()          { dewar, feet, puffs } for the power-up effects (call after ready)
+//   ready            promise, resolves to 'model' or 'placeholder': the one that is shown FIRST (never rejects)
+//   onChange(fn)     fn('model' | 'placeholder') every time the shown courier changes, also when the model
+//                    arrives late and replaces the placeholder
+//   parts()          { dewar, feet, puffs } for the power-up effects (call after ready, and again after a change)
+//   status()         { state, attempts, swapped, weights } for the automatic checks
 //
 // Animation: every clip is an action in one mixer and all of them are blended by weight each frame.
 // The weights follow the game state at once (about 0.06 s of smoothing), so nothing waits for a clip to end.
 // One-shot clips (jump start, landing, roll, fall, lean, stumble) are scrubbed by hand from game timers.
-// If the model cannot be loaded the stage-1 placeholder is shown instead, so the game always starts.
+//
+// Loading: the model download is never given up because it is slow. If it has not arrived after WAIT_MS the stage-1
+// placeholder is shown so the game can start, the download goes on, and the model replaces the placeholder when it
+// arrives (also in the middle of a run). A failed download (network error, HTTP error, a file that cannot be read)
+// is tried again a few times; only when all tries fail does the placeholder stay.
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { createPlaceholder } from './courier-placeholder.js';
@@ -23,8 +30,23 @@ const PUFFS = 14;
 const FADE = 0.06;                  // seconds for a weight to catch up with its target
 const SLIDE_FROM = 0.1, SLIDE_TO = 0.62, SLIDE_TIME = 0.7;     // part of the roll clip used for a slide
 const LAND_TIME = 0.2, LEAN_TIME = 0.26;
+const RETRY_AFTER = [700, 1500, 3000];                         // ms to wait before the 2nd, 3rd and 4th download try
+// ms before the placeholder is shown while the model is still on its way. ?cwait=<ms> changes it (for the automatic checks).
+const WAIT_MS = (() => {
+  try { const v = parseFloat(new URLSearchParams(location.search).get('cwait')); return v >= 0 ? v : 12000; } catch (e) { return 12000; }
+})();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function createCourier() {
+// Downloads the model file, however long that takes. Rejects on a network error or an HTTP error.
+async function download() {
+  const res = await fetch(MODEL_URL);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.arrayBuffer();
+}
+
+// opts.prepare(model): optional, may return a promise. Called with the loaded model before it is shown
+// (main.js builds its shaders there, so showing it in the middle of a run does not cause a hitch).
+export function createCourier(opts = {}) {
   const root = new THREE.Group();
   const holder = new THREE.Group();                 // lean and roll of the whole body
   root.add(holder);
@@ -71,52 +93,96 @@ export function createCourier() {
   }
 
   // ---------- loading ----------
-  // If the model never arrives (a stuck download or decode on a phone), give up after 12 s and show the placeholder.
-  const ready = Promise.race([
-    new GLTFLoader().loadAsync(MODEL_URL),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('model load timed out')), 12000))
-  ]).then((gltf) => {
-    model = gltf.scene;
-    model.rotation.y = Math.PI;                    // the model looks along +z, the game runs towards -z
-    model.scale.setScalar(SCALE);
-    model.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;      // skinned: the rest-pose bounds are not where he is
-        const m = o.material;
-        if (m && m.isMeshStandardMaterial) { m.envMapIntensity = 1.15; if (m.transparent) { o.castShadow = false; m.depthWrite = false; } }
-      }
-      if (o.name === 'dewar') dewar = o;
-    });
-    mixer = new THREE.AnimationMixer(model);
-    for (const name of NAMES) {
-      const clip = THREE.AnimationClip.findByName(gltf.animations, name);
-      if (!clip) throw new Error('courier clip missing: ' + name);
-      const a = mixer.clipAction(clip);
-      a.setEffectiveWeight(0); a.play();
-      if (name !== 'Run' && name !== 'Idle' && name !== 'Jump_Air') a.paused = true;     // scrubbed by hand
-      act[name] = a; w[name] = 0;
-    }
-    holder.add(model);
-    puffs.visible = true;
-    return 'model';
-  }).catch((err) => {
-    console.warn('courier model not loaded, using the placeholder:', err && err.message ? err.message : err);
-    if (model) holder.remove(model);
-    model = null; mixer = null;
+  let state = 'loading', attempts = 0, swapped = false, settle = null;
+  const listeners = [];
+  const ready = new Promise((r) => { settle = r; });
+  function show(s) {
+    state = s;
+    settle(s);                                     // only the first call counts
+    for (const fn of listeners) { try { fn(s); } catch (e) { console.warn(e); } }
+  }
+  function showPlaceholder(why) {
+    if (state !== 'loading') return;
+    console.warn('courier model not shown yet, using the placeholder:', why);
     fallback = createPlaceholder();
     root.add(fallback.root);
     puffs.visible = false;
-    return 'placeholder';
-  });
+    show('placeholder');
+  }
+  const waitTimer = setTimeout(() => showPlaceholder('still loading after ' + WAIT_MS / 1000 + ' s (the download goes on)'), WAIT_MS);
+
+  // Downloads and builds the model without touching what is on screen.
+  async function loadModel() {
+    const gltf = await new GLTFLoader().parseAsync(await download(), MODEL_URL.slice(0, MODEL_URL.lastIndexOf('/') + 1));
+    const m = gltf.scene, built = { model: m, dewar: null, mixer: null, act: {} };
+    m.rotation.y = Math.PI;                        // the model looks along +z, the game runs towards -z
+    m.scale.setScalar(SCALE);
+    m.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;      // skinned: the rest-pose bounds are not where he is
+        const mt = o.material;
+        if (mt && mt.isMeshStandardMaterial) { mt.envMapIntensity = 1.15; if (mt.transparent) { o.castShadow = false; mt.depthWrite = false; } }
+      }
+      if (o.name === 'dewar') built.dewar = o;
+    });
+    built.mixer = new THREE.AnimationMixer(m);
+    for (const name of NAMES) {
+      const clip = THREE.AnimationClip.findByName(gltf.animations, name);
+      if (!clip) throw new Error('courier clip missing: ' + name);
+      const a = built.mixer.clipAction(clip);
+      a.setEffectiveWeight(0); a.play();
+      if (name !== 'Run' && name !== 'Idle' && name !== 'Jump_Air') a.paused = true;     // scrubbed by hand
+      built.act[name] = a;
+    }
+    return built;
+  }
+  // Puts the model on screen, in place of the placeholder if that one is showing.
+  function showModel(built) {
+    clearTimeout(waitTimer);
+    if (fallback) {
+      root.remove(fallback.root);
+      fallback.root.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) o.material.dispose();
+        if (o.isInstancedMesh) o.dispose();
+      });
+      fallback = null; swapped = true;
+    }
+    model = built.model; dewar = built.dewar; mixer = built.mixer;
+    for (const name of NAMES) { act[name] = built.act[name]; w[name] = 0; }
+    holder.rotation.set(0, 0, 0);
+    holder.add(model);
+    for (const p of pf) p.life = 0;
+    emit = 0;
+    puffs.visible = true;
+    st.first = true;                               // the first frame takes the weights of the current game state at once
+    show('model');
+  }
+  (async () => {
+    for (let i = 0; ; i++) {
+      attempts = i + 1;
+      try {
+        const built = await loadModel();
+        clearTimeout(waitTimer);                   // it is here: no placeholder for the moment the shaders take
+        if (opts.prepare) { try { await Promise.race([opts.prepare(built.model), sleep(4000)]); } catch (e) { /* shown anyway */ } }
+        showModel(built);
+        return;
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        if (i >= RETRY_AFTER.length) { clearTimeout(waitTimer); showPlaceholder('the model could not be loaded (' + msg + ')'); return; }
+        console.warn('courier model: try ' + (i + 1) + ' failed (' + msg + '), trying again');
+        await sleep(RETRY_AFTER[i]);
+      }
+    }
+  })().catch((err) => { console.warn('courier model:', err); showPlaceholder('error'); });
 
   const scrub = (name, t01) => { const a = act[name]; a.time = a.getClip().duration * Math.min(0.999, Math.max(0, t01)); };
 
   function update(dt, pose) {
     root.position.y = pose.y;
-    if (fallback) { fallback.root.position.y = 0; fallback.update(dt, Object.assign({}, pose, { y: 0 })); return; }
-    if (!mixer) return;
 
-    // ---- timers from the game state ----
+    // ---- timers from the game state (they also run while the placeholder shows, so a model that arrives
+    //      in the middle of a jump, a slide or a fall continues it and does not start it again) ----
     const dead = pose.dead !== 0, sliding = pose.slide > 0.5 && !pose.air;
     if (pose.air) { st.airT = st.wasAir ? st.airT + dt : 0; st.landT = 1; }
     else if (st.wasAir) st.landT = 0; else st.landT += dt;
@@ -125,10 +191,13 @@ export function createCourier() {
     st.wasSlide = sliding;
     st.deadT = dead ? st.deadT + dt : 0;
     const dir = pose.lean > 0.12 ? 1 : pose.lean < -0.12 ? -1 : 0;
-    if (dir !== 0 && dir !== st.leanDir) { st.leanT = 0; act.Run.time = 0; }       // a lane change starts: lean from the top of the stride
+    if (dir !== 0 && dir !== st.leanDir) { st.leanT = 0; if (mixer) act.Run.time = 0; }       // a lane change starts: lean from the top of the stride
     else st.leanT += dt;
     st.leanDir = dir !== 0 ? dir : (st.leanT > LEAN_TIME ? 0 : st.leanDir);
     st.stumbleT = pose.stumble > 0 ? st.stumbleT + dt : 0;
+
+    if (fallback) { fallback.root.position.y = 0; fallback.update(dt, Object.assign({}, pose, { y: 0 })); return; }
+    if (!mixer) return;
 
     // ---- target weights ----
     const t = { Run: 0, Idle: 0, Jump_Start: 0, Jump_Air: 0, Jump_Land: 0, Slide: 0, Fall: 0, Stumble: 0, Lean_L: 0, Lean_R: 0 };
@@ -190,5 +259,8 @@ export function createCourier() {
   // For the power-up effects: the tank and feet nodes of the model (null / empty with the placeholder) and the vapour mesh.
   const parts = () => ({ dewar: model ? dewar : null, feet: model ? ['foot_l', 'foot_r'].map((n) => model.getObjectByName(n)).filter(Boolean) : [], puffs });
 
-  return { root, update, burst, reset, ready, parts };
+  const onChange = (fn) => { listeners.push(fn); };
+  const status = () => ({ state, attempts, swapped, weights: Object.assign({}, w) });
+
+  return { root, update, burst, reset, ready, parts, onChange, status };
 }

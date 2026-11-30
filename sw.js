@@ -1,6 +1,6 @@
 // Offline cache for the 3D runner. Network first, cache only when offline.
 // Bump CACHE whenever the file list changes.
-const CACHE = 'runner-v10';
+const CACHE = 'runner-v11';
 const FILES = [
   './',
   'index.html',
@@ -46,8 +46,19 @@ const FILES = [
   'icons/icon-512.png'
 ];
 
+// The code and the small files are fetched first, all together. The heavy files (models, textures) follow one at a
+// time, the courier model last. On a first visit and right after an update the page is downloading the same files
+// itself; a second copy of all of them at once took so much of a weak connection that the page's own courier model
+// arrived too late.
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  const fresh = (f) => new Request(f, { cache: 'reload' });
+  const heavy = (f) => /\.(glb|jpg)$/.test(f);
+  const last = 'assets/courier.glb';
+  e.waitUntil(caches.open(CACHE).then(async (c) => {
+    await c.addAll(FILES.filter((f) => !heavy(f)).map(fresh));
+    for (const f of FILES.filter((f) => heavy(f) && f !== last)) await c.add(fresh(f));
+    await c.add(fresh(last));
+  }).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -73,7 +84,9 @@ self.addEventListener('fetch', (e) => {
         .catch(() => null);
       if (fresh) return fresh;
       const cached = await cache.match(req, { ignoreSearch: true });
-      return cached || (await cache.match('index.html')) || Response.error();
+      if (cached) return cached;
+      // only a page falls back to index.html; a missing model or script must fail as such (the game tries the model again)
+      return (req.mode === 'navigate' && (await cache.match('index.html'))) || Response.error();
     })
   );
 });
