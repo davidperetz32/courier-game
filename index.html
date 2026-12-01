@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Nitrogen Courier</title>
-<meta name="theme-color" content="#f5e4c3">
+<meta name="theme-color" content="#1a120c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,13 +18,19 @@
       -webkit-tap-highlight-color: transparent;
       -webkit-touch-callout: none;
       -webkit-user-select: none; user-select: none; }
+  /* The page itself is dark: if any part of the screen is ever left uncovered by the stage, it reads as a bezel and not as a bright strip. */
   html, body {
-    position: fixed; inset: 0; width: 100%; height: var(--app-h, 100%);   /* --app-h: see window.__fit below */
+    width: 100%; height: 100%;
     overflow: hidden; overscroll-behavior: none; touch-action: none;
-    background: #f5e4c3;
+    background: #1a120c;
     font-family: -apple-system, system-ui, "Arial Hebrew", "Segoe UI", Arial, sans-serif;
   }
-  #stage { position: absolute; inset: 0; overflow: hidden; }
+  /* The stage is pinned to the top-left of the screen and carries its own height, so it does not depend on the height
+     of html/body. --app-h is set by window.__fit below (installed app only). */
+  #stage { position: fixed; top: 0; left: 0; width: 100%; height: var(--app-h, 100%); overflow: hidden; background: #f5e4c3; }
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    #stage { height: var(--app-h, max(100%, 100vh)); }
+  }
   canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 
   #hud {
@@ -163,24 +169,106 @@
   </div>
 </div>
 <script>
-// The app installed on an iPhone home screen draws under the status bar, but iOS reports a page that is shorter than
-// the screen by the height of that bar, which left an empty strip at the bottom. When exactly that is seen (installed
-// app, page a little shorter than the screen) the page is given the full screen height. Everywhere else: no change.
-window.__fit = function () {
-  var h = 0;
-  try {
-    if (navigator.standalone === true && window.screen) {
-      var w = window.innerWidth, ih = window.innerHeight, ch = document.documentElement.clientHeight;
-      if (ch > 0 && ch < ih) ih = ch;                   // whichever of the two iOS reports short
-      var full = w > ih ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
-      if (full - ih > 0 && full - ih <= 60) h = full;
+// Screen height in the installed app.
+// The app installed on an iPhone home screen draws under the status bar, and iOS can then report a page that is shorter
+// than the screen by the height of that bar, which leaves an empty strip at the bottom. The stage therefore does not
+// trust one number: in the installed app it takes the tallest of every height the browser reports (window, page, 100vh,
+// 100lvh), and on an iPhone the screen itself when that is only a little taller. Outside the installed app: no change.
+(function () {
+  var probeEl = null;
+  function probe(css) {                                  // measured height of a CSS length, 0 when the unit is unknown
+    try {
+      if (!probeEl) {
+        probeEl = document.createElement('div');
+        probeEl.style.cssText = 'position:fixed;top:0;left:0;width:0;visibility:hidden;pointer-events:none';
+        document.body.appendChild(probeEl);
+      }
+      probeEl.style.height = '';
+      probeEl.style.height = css;
+      return probeEl.style.height ? probeEl.getBoundingClientRect().height : 0;
+    } catch (x) { return 0; }
+  }
+  function mode(m) { try { return !!(window.matchMedia && window.matchMedia('(display-mode: ' + m + ')').matches); } catch (x) { return false; } }
+  function installed() { return navigator.standalone === true || mode('standalone') || mode('fullscreen'); }
+  window.__fit = function () {
+    var h = 0, why = 'not installed';
+    try {
+      if (installed()) {
+        var w = window.innerWidth;
+        h = Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0, probe('100vh'), probe('100lvh'));
+        why = 'tallest reported';
+        if (navigator.standalone === true && window.screen) {             // iPhone or iPad home-screen app
+          var full = w > h ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+          if (full - h > 0 && full - h <= 100) { h = full; why = 'screen'; }
+        }
+        h = Math.round(h);
+      }
+    } catch (x) { h = 0; why = 'error ' + x; }
+    var root = document.documentElement, stage = document.getElementById('stage');
+    if (h) root.style.setProperty('--app-h', h + 'px'); else root.style.removeProperty('--app-h');
+    // the picture is sized from the real box of the stage (read by gfx.resize()), so it is never stretched
+    var box = h && stage ? Math.round(stage.getBoundingClientRect().height) : 0;
+    window.__appH = box > 0 ? box : 0;
+    window.__fitWhy = why;
+  };
+  window.__fit();
+
+  // Hidden diagnostic: tap the title on the start card 5 times. Shows the numbers the phone really reports.
+  // Tap the panel to close it.
+  function rect(el) { if (!el) return 'none'; var b = el.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(function (v) { return Math.round(v * 10) / 10; }).join(' '); }
+  function insets() {
+    try {
+      var d = document.createElement('div');
+      d.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+      document.body.appendChild(d);
+      var c = getComputedStyle(d), out = [c.paddingTop, c.paddingRight, c.paddingBottom, c.paddingLeft].join(' ');
+      d.remove();
+      return out;
+    } catch (x) { return 'error'; }
+  }
+  window.__diag = function () {
+    var vv = window.visualViewport, c = document.getElementById('game'), s = window.screen || {};
+    var L = [
+      'build runner-v13',
+      'standalone ' + navigator.standalone + ' | display-mode standalone ' + mode('standalone') + ' fullscreen ' + mode('fullscreen') + ' browser ' + mode('browser'),
+      'screen ' + s.width + ' x ' + s.height + ' | avail ' + s.availWidth + ' x ' + s.availHeight + ' | dpr ' + window.devicePixelRatio,
+      'inner ' + window.innerWidth + ' x ' + window.innerHeight + ' | outer ' + window.outerWidth + ' x ' + window.outerHeight,
+      'html client ' + document.documentElement.clientWidth + ' x ' + document.documentElement.clientHeight,
+      'visualViewport ' + (vv ? vv.width + ' x ' + vv.height + ' top ' + vv.offsetTop + ' scale ' + vv.scale : 'none'),
+      '100vh ' + probe('100vh') + ' | 100dvh ' + probe('100dvh') + ' | 100lvh ' + probe('100lvh') + ' | 100svh ' + probe('100svh') + ' | 100% ' + probe('100%'),
+      'safe area top right bottom left: ' + insets(),
+      'html rect ' + rect(document.documentElement) + ' | body rect ' + rect(document.body),
+      'stage rect ' + rect(document.getElementById('stage')),
+      'canvas rect ' + rect(c) + ' | buffer ' + (c ? c.width + ' x ' + c.height : 'none'),
+      '__appH ' + window.__appH + ' (' + window.__fitWhy + ') | --app-h ' + (document.documentElement.style.getPropertyValue('--app-h') || 'unset'),
+      'orientation ' + (s.orientation ? s.orientation.type + ' ' + s.orientation.angle : window.orientation),
+      navigator.userAgent
+    ];
+    return L.join('\n');
+  };
+  var taps = 0, last = 0, panel = null;
+  function show() {
+    if (!panel) {
+      panel = document.createElement('pre');
+      panel.id = 'diag';
+      panel.style.cssText = 'position:fixed;z-index:999;left:6px;right:6px;top:calc(env(safe-area-inset-top,0px) + 6px);margin:0;padding:8px 10px;' +
+        'background:rgba(0,0,0,0.86);color:#e5f6ff;font:600 10.5px/1.4 ui-monospace,Menlo,Consolas,monospace;border-radius:10px;' +
+        'white-space:pre-wrap;word-break:break-word;direction:ltr;text-align:left;max-height:80%;overflow:hidden';
+      panel.addEventListener('click', function () { panel.remove(); panel = null; });
+      document.body.appendChild(panel);
     }
-  } catch (x) { h = 0; }
-  window.__appH = h;                                   // read by gfx.resize(), so the picture is not stretched
-  if (h) document.documentElement.style.setProperty('--app-h', h + 'px');
-  else document.documentElement.style.removeProperty('--app-h');
-};
-window.__fit();
+    panel.textContent = window.__diag();
+    try {
+      if (window.caches) caches.keys().then(function (k) { if (panel) panel.textContent += '\ncaches ' + (k.join(', ') || 'none'); }).catch(function () {});
+    } catch (x) { /* ignore */ }
+  }
+  var title = document.querySelector('#start h1');
+  if (title) title.addEventListener('click', function () {
+    var now = Date.now();
+    taps = now - last < 1500 ? taps + 1 : 1; last = now;
+    if (taps >= 5) { taps = 0; show(); }
+  });
+})();
 </script>
 <script>
 // Safety net: if the game fails to start (for example a graphics feature the phone lacks), show why

@@ -1,6 +1,6 @@
 // Offline cache for the 3D runner. Network first, cache only when offline.
 // Bump CACHE whenever the file list changes.
-const CACHE = 'runner-v12';
+const CACHE = 'runner-v13';
 const FILES = [
   './',
   'index.html',
