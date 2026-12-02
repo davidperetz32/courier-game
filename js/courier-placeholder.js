@@ -70,7 +70,7 @@ export function createPlaceholder() {
     root.position.y = pose.y;
     phase += dt * (4 + pose.speed * 0.75);
     const sw = Math.sin(phase);
-    const run = pose.air ? 0 : 1 - pose.slide;
+    const run = pose.still ? 0 : pose.air ? 0 : 1 - pose.slide;          // still: the home screen, he stands and waits
 
     // run cycle, tuck in the air, tuck in a slide
     legL.rotation.x = sw * 0.95 * run + (pose.air ? 0.9 : 0) + pose.slide * 1.3;
@@ -89,7 +89,8 @@ export function createPlaceholder() {
     torso.rotation.y = sw * 0.12 * run;
 
     // vapour
-    if (Math.abs(pose.dead) < 0.5) {
+    if (pose.still) { emit += dt * 3; while (emit > 1) { emit -= 1; spawnPuff(0.6); } }
+    else if (Math.abs(pose.dead) < 0.5) {
       emit += dt * (6 + 12 * pose.nitro);
       while (emit > 1) { emit -= 1; spawnPuff(1); }
     }
@@ -97,7 +98,7 @@ export function createPlaceholder() {
       const p = pf[i];
       if (p.life > 0) {
         p.life -= dt;
-        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt * (pose.still ? 0.15 : 1);
         const k = Math.max(0, p.life / p.max);
         const s = p.size * Math.sin(k * Math.PI) * 1.05 + 0.01;
         dummy.position.set(p.x, p.y, p.z); dummy.scale.setScalar(s);

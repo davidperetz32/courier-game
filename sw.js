@@ -1,6 +1,6 @@
 // Offline cache for the 3D runner. Network first, cache only when offline.
 // Bump CACHE whenever the file list changes.
-const CACHE = 'runner-v13';
+const CACHE = 'runner-v16';
 const FILES = [
   './',
   'index.html',
@@ -26,6 +26,8 @@ const FILES = [
   'js/v2/crowd.js',
   'js/v2/fx.js',
   'js/v2/powers.js',
+  'js/v2/face.js',
+  'js/v2/home.js',
   'assets/courier.glb',
   'assets/crowd/crowd-anim.glb',
   'assets/crowd/person-k1.glb',

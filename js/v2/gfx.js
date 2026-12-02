@@ -111,10 +111,12 @@ export async function createGfx(canvas) {
   // The ladder: averages the real frame time over short windows and steps down while it is too slow.
   // A phone in low power mode is capped at 30 fps whatever we draw; that is detected and left alone.
   const lad = { n: 0, sum: 0, skip: 50, time: 0, good: 0, before: 0, done: locked };
-  function measure(dt) {
+  // settle = false (the home screen, which is lighter than a run): it may still step down when that is too slow,
+  // but good frames there do not end the measuring; only a run does.
+  function measure(dt, settle = true) {
     if (lad.done || document.hidden || dt > 1) return;       // a pause or a hidden tab is not a slow frame
     if (lad.skip > 0) { lad.skip--; return; }
-    lad.n++; lad.sum += dt; lad.time += dt;
+    lad.n++; lad.sum += dt; if (settle) lad.time += dt;
     if (lad.n < 80 && lad.sum < 2) return;
     const fps = lad.n / lad.sum;
     lad.n = 0; lad.sum = 0;
@@ -129,6 +131,7 @@ export async function createGfx(canvas) {
       return;
     }
     lad.before = 0; lad.bad = 0;
+    if (!settle) return;
     if (fps >= 57) lad.good++;
     if (lad.good >= 5 || lad.time > 40 || level === STEPS.length - 1) {
       lad.done = true;

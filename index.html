@@ -114,7 +114,6 @@
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3);
     display: flex; flex-direction: column; align-items: center; gap: 12px;
   }
-  h1 { font-size: 34px; line-height: 1.1; font-weight: 800; color: #c2410c; }
   h2 { font-size: 28px; line-height: 1.15; font-weight: 800; color: #c2410c; }
   p { font-size: 17px; line-height: 1.4; }
   .hint { font-size: 14.5px; color: #475569; line-height: 1.55; }
@@ -123,13 +122,76 @@
   .coins { font-size: 18px; font-weight: 800; color: #b45309; }
   .record { font-size: 17px; font-weight: 800; color: #ea580c; }
   .record.hidden { display: none; }
-  button {
-    font: inherit; font-size: 22px; font-weight: 800; color: #fff;
-    background: #f97316; border: 0; border-radius: 999px;
+  button { font: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
+  #over button {
+    font-size: 22px; font-weight: 800; color: #fff;
+    background: #f97316; border-radius: 999px;
     padding: 14px 46px; margin-top: 6px; min-height: 56px;
-    box-shadow: 0 5px 0 #c2410c; cursor: pointer; touch-action: manipulation;
+    box-shadow: 0 5px 0 #c2410c;
   }
-  button:active { transform: translateY(3px); box-shadow: 0 2px 0 #c2410c; }
+  #over button:active { transform: translateY(3px); box-shadow: 0 2px 0 #c2410c; }
+
+  /* ---------- home screen: the buttons and numbers over the 3D scene (js/v2/home.js) ---------- */
+  :root { --sat: 0px; --sab: 0px; --top: max(env(safe-area-inset-top, 0px), var(--sat)); --bot: max(env(safe-area-inset-bottom, 0px), var(--sab)); }
+  /* soft shade behind the title and behind the buttons, so they read on any part of the hall */
+  #home { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    padding: calc(var(--top) + 12px) calc(env(safe-area-inset-right, 0px) + 16px) calc(var(--bot) + 14px) calc(env(safe-area-inset-left, 0px) + 16px);
+    background: linear-gradient(180deg, rgba(26, 14, 6, 0.82) 0, rgba(26, 14, 6, 0.62) 13%, rgba(26, 14, 6, 0) 28%, rgba(26, 14, 6, 0) 72%, rgba(26, 14, 6, 0.5) 86%, rgba(26, 14, 6, 0.72) 100%);
+    transition: opacity 0.25s; }
+  #home.behind { opacity: 0.25; }
+  #home > * { pointer-events: auto; }
+  /* a run has started: the screen fades away while the camera flies into the run */
+  #home.gone { opacity: 0; visibility: hidden; transition: opacity 0.35s, visibility 0s 0.35s; }
+  #home.gone > * { pointer-events: none; }
+  #home .top { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  #home .stats { width: 100%; display: flex; justify-content: space-between; align-items: center; }
+  #home .pill { font-size: 17px; }
+  #home .pill small { font-size: 12px; font-weight: 700; color: rgba(255, 255, 255, 0.75); letter-spacing: 0.04em; text-transform: uppercase; }
+  #home h1 { font-size: 43px; line-height: 0.98; font-weight: 800; text-align: center; color: #fff; letter-spacing: -0.01em;
+    text-shadow: 0 3px 0 #c2410c, 0 5px 0 rgba(60, 20, 0, 0.55), 0 8px 18px rgba(0, 0, 0, 0.55); }
+  #home h1 span { color: #ffb066; }
+  #home .bottom { width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  #btn-start { width: 100%; font-size: 25px; font-weight: 800; color: #fff; background: #f97316; border-radius: 999px; padding: 15px 20px; min-height: 62px;
+    box-shadow: 0 5px 0 #c2410c, 0 10px 24px rgba(0, 0, 0, 0.35); will-change: transform; }
+  #btn-start:active { box-shadow: 0 2px 0 #c2410c; }
+  #home .row { width: 100%; display: flex; gap: 10px; }
+  .sec-btn { flex: 1; min-height: 50px; border-radius: 999px; background: rgba(15, 42, 74, 0.8); color: #fff; font-size: 16px; font-weight: 800; padding: 6px 10px;
+    box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.15; }
+  .sec-btn:active { background: rgba(15, 42, 74, 0.95); }
+  .sec-btn[disabled] { color: rgba(255, 255, 255, 0.6); cursor: default; }
+  .sec-btn .soon { font-size: 10.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #fdba74; }
+
+  /* How to Play: a sheet in the style of the game's white card */
+  #how { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: rgba(40, 24, 8, 0.45); opacity: 0; pointer-events: none; transition: opacity 0.22s;
+    padding: calc(var(--top) + 16px) 12px calc(var(--bot) + 12px); }
+  #how.open { opacity: 1; pointer-events: auto; }
+  #how .sheet { width: 100%; max-width: 380px; max-height: 100%; overflow: auto; background: #fff; color: #0f2a4a; border-radius: 24px; padding: 18px 18px 16px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3);
+    transform: translateY(18px); transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1); display: flex; flex-direction: column; gap: 11px; text-align: left; touch-action: pan-y; }
+  #how.open .sheet { transform: none; }
+  #how h2 { font-size: 26px; line-height: 1.1; font-weight: 800; color: #c2410c; text-align: center; }
+  #how h3 { font-size: 13px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; margin-bottom: 6px; }
+  #how p { font-size: 14.5px; line-height: 1.4; color: #334155; }
+  .swipes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .swipe { background: #f1f5f9; border-radius: 14px; padding: 9px 4px 8px; text-align: center; font-size: 13px; font-weight: 700; color: #0f2a4a; line-height: 1.2; }
+  .swipe svg { width: 34px; height: 34px; display: block; margin: 0 auto 4px; }
+  .swipe small { display: block; font-size: 11.5px; font-weight: 600; color: #64748b; }
+  .refill { display: flex; align-items: center; gap: 10px; }
+  .refill .n2 { flex: none; width: 42px; height: 42px; border-radius: 50%; background: #083344; color: #67e8f9; font-weight: 800; font-size: 15px; display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 3px #22d3ee, 0 0 12px rgba(34, 211, 238, 0.7); }
+  .refill .n2 sub { font-size: 10px; align-self: flex-end; margin-bottom: 11px; }
+  #how-powers { display: flex; flex-direction: column; gap: 6px; }
+  .pw { display: flex; align-items: center; gap: 9px; background: #0f2a4a; color: #fff; border-radius: 999px; padding: 5px 14px 5px 5px; box-shadow: inset 0 0 0 2px var(--c); }
+  .pw .dot { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--c); color: var(--c); display: flex; align-items: center; justify-content: center; }
+  .pw .dot svg { width: 19px; height: 19px; display: block; }
+  .pw b { font-size: 14.5px; font-weight: 800; white-space: nowrap; }
+  .pw i { flex: 1; min-width: 0; font-style: normal; font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, 0.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pw .sec { font-size: 12px; font-weight: 800; color: #fff; white-space: nowrap; }
+  #how-close { align-self: center; font-size: 19px; font-weight: 800; color: #fff; background: #f97316; border-radius: 999px; padding: 11px 44px; min-height: 48px; box-shadow: 0 4px 0 #c2410c; }
+  #how-close:active { transform: translateY(2px); box-shadow: 0 2px 0 #c2410c; }
+
+  #err { display: none; position: absolute; left: 10px; right: 10px; top: 40%; z-index: 5; direction: ltr; text-align: left; white-space: pre-wrap; word-break: break-word;
+    font-size: 11px; line-height: 1.35; color: #b91c1c; background: #fee2e2; border-radius: 10px; padding: 8px 10px; }
+  .noui #home, .noui #how { display: none; }
 </style>
 </head>
 <body>
@@ -146,16 +208,53 @@
   </div>
   <div id="toast"></div>
 
-  <div id="start" class="overlay">
-    <div class="card">
-      <h1>Nitrogen Courier</h1>
-      <p>Dash through the airport with a tank of liquid nitrogen. Top it up at the glowing stations before it runs dry.</p>
-      <p class="hint">Swipe left or right: change lanes<br>Swipe up: jump<br>Swipe down: slide under</p>
-      <div class="best" id="start-best"></div>
-      <div id="err" style="display:none;direction:ltr;text-align:left;white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.35;color:#b91c1c;background:#fee2e2;border-radius:10px;padding:8px 10px;width:100%"></div>
-      <button id="btn-start" type="button">Start</button>
+  <!-- home screen: the opening screen. The courier and the hall behind it are the 3D scene (js/v2/home.js). -->
+  <div id="home">
+    <div class="top">
+      <div class="stats">
+        <div class="pill"><small>Best</small><span id="home-best">0 m</span></div>
+        <div class="pill"><span class="coin-dot"></span><span id="home-coins">0</span></div>
+      </div>
+      <h1>Nitrogen<br><span>Courier</span></h1>
+    </div>
+    <div class="bottom">
+      <button id="btn-start" type="button">Start Game</button>
+      <div class="row">
+        <button class="sec-btn" id="btn-how" type="button">How to Play</button>
+        <button class="sec-btn" id="btn-chars" type="button" disabled>Characters<span class="soon">Coming soon</span></button>
+      </div>
     </div>
   </div>
+
+  <div id="how">
+    <div class="sheet">
+      <h2>How to Play</h2>
+      <div>
+        <h3>Controls</h3>
+        <div class="swipes">
+          <div class="swipe"><svg viewBox="0 0 34 34"><path d="M4 17h26M4 17l6-6M4 17l6 6M30 17l-6-6M30 17l-6 6" fill="none" stroke="#f97316" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Swipe left or right<small>change lanes</small></div>
+          <div class="swipe"><svg viewBox="0 0 34 34"><path d="M17 30V5M17 5l-7 7M17 5l7 7" fill="none" stroke="#f97316" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Swipe up<small>jump</small></div>
+          <div class="swipe"><svg viewBox="0 0 34 34"><path d="M17 4v25M17 29l-7-7M17 29l7-7" fill="none" stroke="#f97316" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Swipe down<small>slide under</small></div>
+        </div>
+      </div>
+      <div>
+        <h3>Refill stations</h3>
+        <div class="refill"><span class="n2">N<sub>2</sub></span>
+          <p><span id="how-tank"></span> Run through a glowing station to fill it up. An empty tank ends the run.</p></div>
+      </div>
+      <div>
+        <h3>Power-ups</h3>
+        <div id="how-powers"></div>
+        <p id="how-first" style="margin-top:7px;font-size:13px"></p>
+      </div>
+      <div>
+        <h3>Coins</h3>
+        <p style="font-size:13.5px">Every coin you pick up is added to your total.</p>
+      </div>
+      <button id="how-close" type="button">Got it</button>
+    </div>
+  </div>
+  <div id="err"></div>
 
   <div id="over" class="overlay hidden">
     <div class="card">
@@ -213,7 +312,7 @@
   };
   window.__fit();
 
-  // Hidden diagnostic: tap the title on the start card 5 times. Shows the numbers the phone really reports.
+  // Hidden diagnostic: tap the title on the home screen ("Nitrogen Courier") 5 times. Shows the numbers the phone really reports.
   // Tap the panel to close it.
   function rect(el) { if (!el) return 'none'; var b = el.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(function (v) { return Math.round(v * 10) / 10; }).join(' '); }
   function insets() {
@@ -229,7 +328,7 @@
   window.__diag = function () {
     var vv = window.visualViewport, c = document.getElementById('game'), s = window.screen || {};
     var L = [
-      'build runner-v13',
+      'build runner-v15',
       'standalone ' + navigator.standalone + ' | display-mode standalone ' + mode('standalone') + ' fullscreen ' + mode('fullscreen') + ' browser ' + mode('browser'),
       'screen ' + s.width + ' x ' + s.height + ' | avail ' + s.availWidth + ' x ' + s.availHeight + ' | dpr ' + window.devicePixelRatio,
       'inner ' + window.innerWidth + ' x ' + window.innerHeight + ' | outer ' + window.outerWidth + ' x ' + window.outerHeight,
@@ -262,7 +361,7 @@
       if (window.caches) caches.keys().then(function (k) { if (panel) panel.textContent += '\ncaches ' + (k.join(', ') || 'none'); }).catch(function () {});
     } catch (x) { /* ignore */ }
   }
-  var title = document.querySelector('#start h1');
+  var title = document.querySelector('#home h1');
   if (title) title.addEventListener('click', function () {
     var now = Date.now();
     taps = now - last < 1500 ? taps + 1 : 1; last = now;
@@ -272,7 +371,7 @@
 </script>
 <script>
 // Safety net: if the game fails to start (for example a graphics feature the phone lacks), show why
-// on the start card and retry once in a lighter mode, instead of leaving a dead button.
+// on the home screen and retry once in a lighter mode, instead of leaving a dead button.
 (function () {
   window.__ready = false;
   var shown = [];

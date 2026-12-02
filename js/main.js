@@ -8,9 +8,13 @@ import { createCrowd } from './v2/crowd.js';
 import { createFx } from './v2/fx.js';
 import { createPowers, POWERS } from './v2/powers.js';
 import { createCourier } from './courier.js';
+import { createHome } from './v2/home.js';
 import { createInput } from './input.js';
 
 const $ = (id) => document.getElementById(id);
+const HOME_DIST = 64;                // where in the hall the home screen stands (check-in zone); a run that starts from it starts there
+const INTRO = 1.15;                  // seconds the camera takes from the home view to the run view
+const ease = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * x * (x * (x * 6 - 15) + 10); };
 const canvas = $('game');
 const BEST_KEY = 'runner-best-v1', COINS_KEY = 'runner-coins-v1';
 const store = {
@@ -31,6 +35,7 @@ window.__cs = 'loading';                              // which courier is shown:
 courier.onChange((s) => { window.__cs = s; });        // also when the model arrives late and replaces the placeholder
 scene.add(courier.root);
 const powers = createPowers(gfx, courier);
+const home = createHome(gfx, courier);                // the opening screen: the station beside him and the loop he goes through
 
 let baseFov = 70;
 function resize() {
@@ -53,6 +58,9 @@ const g = {
   stumbleT: 0, shake: 0, camX: 0, dieT: 0, cause: '', zone: 0, lean: 0, fovKick: 0, speedK: 0,
   grav: PLAYER.gravity, giant: false,      // the jump in progress: its gravity, and whether it is a giant jump
   safeT: 0,                                // nothing can hit the courier until this time (after a shield hit or a giant landing)
+  worldOff: HOME_DIST,                     // the hall is drawn this far ahead of the distance run (a run from the home screen starts where he stood)
+  introT: 99,                              // seconds since a run started from the home screen (the camera flies in during the first INTRO)
+  streak: 0, streakT: 0, record: false,    // for the face: coins picked up in a row, and whether this run passed the best one
   autopilot: false, seed: 0
 };
 // power-ups: seconds left for each type (0 magnet, 1 shield, 2 never-empty tank, 3 giant jump). The shield holds 1 until it is used.
@@ -61,6 +69,8 @@ const fxState = { px: 0, py: 0, vy: 0, air: false, speed: 0, on: pw.on };
 const SHIELD_COL = [1.2, 2.2, 5], JUMP_COL = [4.2, 1.2, 4.8], MAGNET_COL = [5, 2.4, 1.2];
 const powerSeed = (seed) => mulberry32((seed ^ 0x51ed270b) >>> 0);
 const pose = { speed: 0, y: 0, air: false, slide: 0, lean: 0, dead: 0, nitro: 1, stumble: 0 };
+const camAt = camera.position.clone();
+let view = null;                     // a fixed camera for close-up pictures, set by the checks
 let gen = null;
 let rows = [];
 
@@ -119,6 +129,26 @@ function updateHud(dt) {
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.className = ''; }
 }
 
+// ---------- home screen (the buttons and numbers over the scene of js/v2/home.js) ----------
+const startBtn = $('btn-start'), how = $('how');
+{
+  const fmt = (n) => n.toLocaleString('en-US');
+  $('home-best').textContent = fmt(g.best) + ' m';
+  $('home-coins').textContent = fmt(store.get(COINS_KEY));
+  // ?safe=1 pretends to have the iPhone safe areas (47 px top, 34 px bottom), for screenshots on a computer
+  if (/[?&]safe=1/.test(location.search)) { document.documentElement.style.setProperty('--sat', '47px'); document.documentElement.style.setProperty('--sab', '34px'); }
+  // How to Play: the texts come from the game's own numbers (config.js, powers.js)
+  const secs = (i) => (POWER.time[i] > 0 ? POWER.time[i] + ' sec' : 'until it is hit');
+  $('how-powers').innerHTML = POWERS.map((p, i) =>
+    `<div class="pw" style="--c:${p.css}"><span class="dot">${p.icon}</span><b>${p.name}</b><i>${p.sub}</i><span class="sec">${secs(i)}</span></div>`).join('');
+  $('how-tank').textContent = `Your nitrogen runs down as you run: a full tank lasts about ${Math.round(tankSeconds(0))} seconds at the start and less as you go faster.`;
+  $('how-first').textContent = `They float in the lanes. The first one comes after ${POWER.first} m.`;
+}
+function showHow(v) { how.classList.toggle('open', v); $('home').classList.toggle('behind', v); }
+$('btn-how').addEventListener('click', () => showHow(true));
+$('how-close').addEventListener('click', () => showHow(false));
+how.addEventListener('click', (e) => { if (e.target === how) showHow(false); });
+
 // ---------- game flow ----------
 function startGame(seed) {
   g.seed = seed || (Math.random() * 1e9) | 0;
@@ -127,18 +157,28 @@ function startGame(seed) {
   ents.clear();
   powers.clear();
   pw.t[0] = pw.t[1] = pw.t[2] = pw.t[3] = 0; pw.picks = 0;
-  world.reset(0);
+  if (g.state === 'start') {
+    // from the home screen: no cut. The hall stays where it is, he turns and runs, the camera flies up behind him
+    // and the station stays behind. The rules of the run are the same from its first frame.
+    home.leave();
+    g.introT = 0;
+  } else {
+    home.hide();
+    g.worldOff = 0; g.introT = 99;
+    world.reset(0);
+  }
   courier.reset();
   Object.assign(g, {
     state: 'playing', dist: 0, speedMul: 1, lane: 1, prevLane: 1, px: 0, py: 0, vy: 0, air: false,
-    slideT: 0, slideQueued: false, nitro: 100, coins: 0, stumbleT: 0, shake: 0, camX: 0, dieT: 0, cause: '', zone: 0, lean: 0,
-    grav: PLAYER.gravity, giant: false, safeT: 0
+    slideT: 0, slideQueued: false, nitro: 100, coins: 0, stumbleT: 0, shake: 0, camX: 0, dieT: 0, cause: '', zone: zoneIndexAt(g.worldOff), lean: 0,
+    grav: PLAYER.gravity, giant: false, safeT: 0, streak: 0, streakT: 0, record: false
   });
   shownDist = shownCoins = shownNitro = -1;
-  $('start').classList.add('hidden');
+  showHow(false);
+  $('home').classList.add('gone');
   $('over').classList.add('hidden');
   hud.classList.remove('hidden');
-  showToast(world.zoneName(0));
+  showToast(world.zoneName(g.zone));
 }
 
 function die(cause) {
@@ -186,6 +226,7 @@ function act(a) {
 function givePower(type, x, s) {
   pw.t[type] = POWER.time[type] || 1;                  // picking up an active power starts its time again
   powers.picked(type);
+  courier.react('power', 1.4);
   fx.burst(x, 1.2, s, 26, powers.burstCol[type]);
   showToast(POWERS[type].name + '!', 'pw', POWERS[type].css);
 }
@@ -293,7 +334,7 @@ function updatePlaying(dt) {
   }
 
   // coins
-  const coins = ents.coins, pull = pw.t[0] > 0, pullK = pull ? 1 - Math.exp(-dt * POWER.magnetRate) : 0;
+  const coins = ents.coins, pull = pw.t[0] > 0, pullK = pull ? 1 - Math.exp(-dt * POWER.magnetRate) : 0, had = g.coins;
   for (let i = 0; i < coins.length; i++) {
     const c = coins[i];
     if (!c.active) continue;
@@ -304,6 +345,10 @@ function updatePlaying(dt) {
       if (rel < 0.7 && rel > -0.8 && Math.abs(g.px - c.x) < 0.9) { c.active = false; g.coins++; fx.burst(c.x, c.y, c.s, 4, MAGNET_COL); }
     } else if (rel < 0.8 && rel > -0.8 && Math.abs(g.px - c.x) < 0.8 && Math.abs(g.py + 0.9 - c.y) < 1.05) { c.active = false; g.coins++; fx.burst(c.x, c.y, c.s, 5); }
   }
+  // for the face only: a row of coins, and the moment this run passes the best one
+  if (g.coins > had) { g.streak += g.coins - had; g.streakT = 0.6; if (g.streak >= 4) courier.react('pickup', 0.9); }
+  else if (g.streakT > 0) { g.streakT -= dt; if (g.streakT <= 0) g.streak = 0; }
+  if (!g.record && g.best > 0 && g.dist > g.best) { g.record = true; courier.react('record', 2.2); }
 
   // power-up pickups (taken at any height, so a jump does not miss one)
   const pks = powers.pickups;
@@ -323,38 +368,36 @@ function updatePlaying(dt) {
     const rel = st.s - g.dist;
     if (rel < -9) { st.active = false; continue; }
     if (rel < 1 && rel > -1 && Math.abs(g.px - st.x) < 0.95) {
-      st.active = false; g.nitro = 100; courier.burst(); fx.burst(st.x, 1.2, st.s, 22, [0.9, 2.0, 2.6]); g.fovKick = 1; showToast('Refilled!', 'fill');
+      st.active = false; g.nitro = 100; courier.burst(); courier.react('refill', 1.6); fx.burst(st.x, 1.2, st.s, 22, [0.9, 2.0, 2.6]); g.fovKick = 1; showToast('Refilled!', 'fill');
     }
   }
 
-  const z = zoneIndexAt(g.dist);
+  const z = zoneIndexAt(g.dist + g.worldOff);
   if (z !== g.zone) { g.zone = z; showToast(world.zoneName(z)); }
 }
 
 function update(dt) {
   g.time += dt;
-  let visualDist = g.dist;
   if (g.state === 'playing') {
     updatePlaying(dt);
-    visualDist = g.dist;
   } else if (g.state === 'dying') {
     g.dieT += dt;
     if (g.cause === 'empty') { g.speed *= Math.exp(-dt * 4); g.dist += g.speed * dt; }
     else { g.speed = 0; g.dist -= dt * 3.2 * Math.max(0, 1 - g.dieT * 3); }      // knocked back a little
     if (g.air) { g.vy -= g.grav * dt; g.py = Math.max(0, g.py + g.vy * dt); }
-    visualDist = g.dist;
     if (g.dieT > 1.0) showOver();
   } else if (g.state === 'start') {
-    g.idle += dt * 5;
-    g.speed = 5;
-    visualDist = g.idle;
+    g.speed = 0;                                                                  // the home screen: he stands in the hall
+    startBtn.style.transform = 'scale(' + (1 + 0.025 * Math.sin(g.time * 5.03)).toFixed(4) + ')';      // a slow pulse
   }
+  if (g.state !== 'start' && g.introT < 99) g.introT += dt;
+  const visualDist = g.dist + g.worldOff;                                         // where in the hall he is
 
   if (g.shake > 0) g.shake = Math.max(0, g.shake - dt);
   g.lean += (((LANES[g.lane] - g.px) / 2) - g.lean) * Math.min(1, dt * 14);
   g.camX += (g.px - g.camX) * (1 - Math.exp(-dt * 5));    // camera lags a touch behind, so the lane change reads on screen
 
-  pose.speed = g.speed; pose.y = g.py; pose.air = g.air; pose.vy = g.vy; pose.idle = g.state === 'start';
+  pose.speed = g.speed; pose.y = g.py; pose.air = g.air; pose.vy = g.vy; pose.idle = pose.home = g.state === 'start';
   const slideTarget = g.slideT > 0 && !g.air ? 1 : 0;
   pose.slide += (slideTarget - pose.slide) * Math.min(1, dt * 22);
   pose.lean = g.lean;
@@ -363,6 +406,7 @@ function update(dt) {
   pose.stumble = Math.max(0, g.stumbleT * 2);
   courier.root.position.x = g.px;
   courier.update(dt, pose);
+  home.update(dt, g.dist);
   for (let i = 0; i < 4; i++) pw.on[i] = pw.t[i] > 0 ? 1 : 0;
   fxState.px = g.px; fxState.py = g.py; fxState.vy = g.vy; fxState.air = g.air; fxState.speed = g.state === 'playing' ? g.speed : 0;
   powers.update(dt, g.time, fxState);
@@ -378,13 +422,19 @@ function update(dt) {
   const speedK = playing ? Math.max(0, Math.min(1, (g.speed - SPEED_MIN) / (SPEED_MAX - SPEED_MIN))) : 0;
   g.speedK += (speedK - g.speedK) * Math.min(1, dt * 3);
   if (g.fovKick > 0) g.fovKick = Math.max(0, g.fovKick - dt * 2.2);
-  fx.update(dt, g.time, visualDist, playing ? g.speed : 0, g.speedK, ents.stations, camera);
-  const fov = baseFov + (playing ? 2.5 : 0) + 8 * g.speedK + 4 * g.fovKick * g.fovKick;
-  if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  // (distances of things on the track count from the start of the run; while the home station is in view its vapour is drawn)
+  fx.update(dt, g.time, g.dist, playing ? g.speed : 0, g.speedK, home.visible ? home.stations : ents.stations, camera);
+  let fov = baseFov + (playing ? 2.5 : 0) + 8 * g.speedK + 4 * g.fovKick * g.fovKick;
   const sh = g.shake * 0.5, tr = playing ? 0.008 + 0.022 * g.speedK : 0;
   const tx2 = Math.sin(g.time * 31) * 0.6 + Math.sin(g.time * 47.3) * 0.4, ty2 = Math.sin(g.time * 37.7) * 0.6 + Math.sin(g.time * 53.1) * 0.4;
   camera.position.set(g.camX * 0.6 + (Math.random() - 0.5) * sh + tx2 * tr, 4.6 + (Math.random() - 0.5) * sh + ty2 * tr, 7.6 + 0.5 * g.speedK);
-  camera.lookAt(g.camX * 0.8, 1.3, -9);
+  camAt.set(g.camX * 0.8, 1.3, -9);
+  // the home screen has its own camera; a run that starts from it flies from that view into the run view
+  const hk = g.state === 'start' ? 0 : ease(g.introT / INTRO);
+  if (hk < 1) { camera.position.lerpVectors(home.cam.pos, camera.position, hk); camAt.lerpVectors(home.cam.at, camAt, hk); fov = lerp(home.cam.fov, fov, hk); }
+  if (view) { camera.position.fromArray(view.pos); camAt.fromArray(view.at); fov = view.fov; }      // pictures only (window.__game.view)
+  if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  camera.lookAt(camAt);
 
   if (g.state === 'playing' || g.state === 'dying') updateHud(dt);
 }
@@ -411,16 +461,15 @@ function frame(ts) {
     }
   }
   if (dt > 0.25) dt = 1 / 60;              // coming back from a pause
-  gfx.measure(dt);
+  gfx.measure(dt, g.state !== 'start');    // the home screen can step the quality down, only a run settles it
   update(Math.min(dt, 1 / 30));
   gfx.render(dt, g.time);
 }
 document.addEventListener('visibilitychange', () => { running = !document.hidden; });
 
 createInput(canvas, act);
-$('btn-start').addEventListener('click', () => startGame());
+$('btn-start').addEventListener('click', () => { if (g.state === 'start') startGame(); });
 $('btn-again').addEventListener('click', () => startGame());
-$('start-best').textContent = g.best ? 'Best: ' + g.best + ' m' : '';
 window.__ready = true;
 
 // Hooks for the automatic checks (stepping the game without waiting for real time).
@@ -438,14 +487,22 @@ window.__game = {
     const seen = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
     courier.root.traverse((o) => { if (o.isInstancedMesh && seen(o)) puffs++; if (o.isSkinnedMesh) skinned++; if (o.isMesh) meshes++; });
     const p = courier.parts(), at = (o) => { const v = o.getWorldPosition(camera.position.clone()); return [v.x, v.y, v.z]; };
-    return Object.assign(courier.status(), { cs: window.__cs, puffs, skinned, meshes, top: courier.root.children.length,
+    const rig = courier.rig();
+    return Object.assign(courier.status(), { cs: window.__cs, puffs, skinned, meshes, top: courier.root.children.length, headQ: rig ? rig.bones.Head.quaternion.toArray() : null,
       dewar: p.dewar ? at(p.dewar) : null, feet: p.feet.map(at), fx: powers.probe() });
   },
   crowd: () => crowd.ready,
   crowdStats: () => crowd.stats,
   quality: (l) => gfx.setLevel(l),
   tris() { const out = []; scene.traverse((o) => { if (o.isMesh && o.visible) { const n = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3, c = o.isInstancedMesh ? o.count : 1; if (c) out.push([Math.round(n * c), Math.round(n), c, o.castShadow ? 'cast' : '', 'L' + o.layers.mask]); } }); return out.sort((a, b) => b[0] - a[0]).slice(0, 28); },
-  jump(dist) { g.dist = dist; g.nitro = 100; world.reset(dist); ents.clear(); for (const p of powers.pickups) p.active = false; rows = []; gen = createGenerator(mulberry32(g.seed), dist + 30, powerSeed(g.seed)); },
+  // the home screen: its loop second, what he is doing, where the hose runs; homeSeek(t) jumps to a loop second
+  home: () => home.probe(),
+  homeSeek: (t) => home.seek(t),
+  how: showHow,
+  // close-up pictures: a fixed camera { pos, at, fov } (null gives the game's camera back); where a part of the courier is
+  view(v) { view = v || null; },
+  bone(name) { const r = courier.rig(), o = r && r.model.getObjectByName(name); return o ? o.getWorldPosition(camAt.clone()).toArray() : null; },
+  jump(dist) { g.dist = dist; g.nitro = 100; world.reset(dist + g.worldOff); ents.clear(); for (const p of powers.pickups) p.active = false; rows = []; gen = createGenerator(mulberry32(g.seed), dist + 30, powerSeed(g.seed)); },
   // power-ups: give(type) hands one over as if picked up, power() reports what is active, place() puts a pickup ahead
   give(type, seconds) { givePower(type, g.px, g.dist); if (seconds) pw.t[type] = seconds; },
   power: () => ({ t: pw.t.slice(), picks: pw.picks, giant: g.giant, safe: g.time < g.safeT, levels: powers.levels.slice(), pickups: powers.pickups.filter((p) => p.active).map((p) => ({ type: p.type, x: p.x, s: p.s })) }),
